@@ -27,6 +27,12 @@ memória residente, CPU e rota de entrada/saída; e calcula automaticamente
 consumo de bateria por hora, picos e médias de CPU/memória, maior estado
 térmico e eventos de segundo plano, interrupções e mudanças de rota.
 
+Enquanto uma sessão de benchmark está em andamento, um checkpoint local
+`capture-in-progress-<id>.json` é atualizado junto das amostras. Em caso de
+encerramento inesperado, ele preserva a evidência do Gate A sem alterar ou
+copiar o áudio. Ao encerrar normalmente, o checkpoint é removido depois que o
+relatório final é gravado.
+
 Ele é somente instrumentação de benchmark: não altera SwiftData, a biblioteca
 nem o áudio original. Um relatório curto no simulador valida o formato; Gate A
 exige ainda execuções em iPhone físico de 2/5/10 minutos e 2 horas com tela

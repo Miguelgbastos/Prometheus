@@ -132,6 +132,20 @@ final class CaptureBenchmarkRecorder {
         let routeChangeCount: Int
     }
 
+    /// Checkpoint independente do áudio, mantido enquanto a captura está em
+    /// andamento. Ele permite investigar um encerramento inesperado sem tocar
+    /// no arquivo original, que permanece a fonte de verdade da gravação.
+    struct Checkpoint: Codable, Sendable, Equatable {
+        let schemaVersion: Int
+        let sessionID: UUID
+        let startedAt: Date
+        let capture: CaptureConfiguration
+        let initialRoute: AudioRoute
+        let samples: [Sample]
+        let interruptions: [String]
+        let events: [Event]
+    }
+
     struct Report: Codable, Sendable, Equatable {
         let schemaVersion: Int
         let sessionID: UUID
@@ -157,6 +171,7 @@ final class CaptureBenchmarkRecorder {
     private var interruptions: [String] = []
     private var events: [Event] = []
     private var lastSampleAt: Date?
+    private var checkpointURL: URL?
 
     init(
         enabled: Bool = ProcessInfo.processInfo.arguments.contains("-captureBenchmark"),
@@ -182,6 +197,7 @@ final class CaptureBenchmarkRecorder {
         lastSampleAt = nil
         recordEvent("recordingStarted", route: route)
         record(recordedDuration: 0, resources: resources, route: route, force: true)
+        persistCheckpoint()
     }
 
     func record(
@@ -208,17 +224,20 @@ final class CaptureBenchmarkRecorder {
             audioRoute: route
         ))
         lastSampleAt = now
+        persistCheckpoint()
     }
 
     func recordInterruption(_ value: String, route: AudioRoute = .unavailable) {
         guard enabled, sessionID != nil else { return }
         interruptions.append("\(Date.now.ISO8601Format()) \(value)")
         recordEvent("interruption: \(value)", route: route)
+        persistCheckpoint()
     }
 
     func recordEvent(_ name: String, route: AudioRoute = .unavailable) {
         guard enabled, sessionID != nil else { return }
         events.append(Event(occurredAt: .now, name: name, route: route))
+        persistCheckpoint()
     }
 
     @discardableResult
@@ -252,11 +271,14 @@ final class CaptureBenchmarkRecorder {
             metrics: Self.metrics(for: samples, events: events, duration: duration)
         )
         let url = try persist(report)
+        removeCheckpoint()
         reset()
         return url
     }
 
     func discard() {
+        // Uma falha durante o benchmark também é evidência do Gate A. O
+        // checkpoint já gravado fica disponível para diagnóstico local.
         reset()
     }
 
@@ -268,20 +290,11 @@ final class CaptureBenchmarkRecorder {
         interruptions = []
         events = []
         lastSampleAt = nil
+        checkpointURL = nil
     }
 
     private func persist(_ report: Report) throws -> URL {
-        let root: URL
-        if let outputDirectory {
-            root = outputDirectory
-        } else {
-            root = try FileManager.default.url(
-                for: .applicationSupportDirectory,
-                in: .userDomainMask,
-                appropriateFor: nil,
-                create: true
-            ).appendingPathComponent("CaptureBenchmarks", isDirectory: true)
-        }
+        let root = try reportsDirectory()
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let url = root.appendingPathComponent("capture-\(report.sessionID.uuidString).json")
         let encoder = JSONEncoder()
@@ -289,6 +302,50 @@ final class CaptureBenchmarkRecorder {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(report).write(to: url, options: .atomic)
         return url
+    }
+
+    private func persistCheckpoint() {
+        guard enabled,
+              let sessionID,
+              let startedAt,
+              let capture else { return }
+        do {
+            let root = try reportsDirectory()
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            let url = checkpointURL ?? root.appendingPathComponent("capture-in-progress-\(sessionID.uuidString).json")
+            let checkpoint = Checkpoint(
+                schemaVersion: 1,
+                sessionID: sessionID,
+                startedAt: startedAt,
+                capture: capture,
+                initialRoute: events.first?.route ?? .unavailable,
+                samples: samples,
+                interruptions: interruptions,
+                events: events
+            )
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try encoder.encode(checkpoint).write(to: url, options: .atomic)
+            checkpointURL = url
+        } catch {
+            // Diagnóstico não pode interferir em uma sessão de áudio.
+        }
+    }
+
+    private func removeCheckpoint() {
+        guard let checkpointURL else { return }
+        try? FileManager.default.removeItem(at: checkpointURL)
+    }
+
+    private func reportsDirectory() throws -> URL {
+        if let outputDirectory { return outputDirectory }
+        return try FileManager.default.url(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        ).appendingPathComponent("CaptureBenchmarks", isDirectory: true)
     }
 
     nonisolated static func metrics(

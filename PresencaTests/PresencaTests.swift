@@ -391,6 +391,10 @@ struct PresencaTests {
             route: initialRoute
         )
         benchmark.recordInterruption("Teste de rota", route: initialRoute)
+        let checkpointURL = directory
+            .appendingPathComponent("reports", isDirectory: true)
+            .appendingPathComponent("capture-in-progress-\(sessionID.uuidString).json")
+        #expect(FileManager.default.fileExists(atPath: checkpointURL.path))
 
         let reportURL = try benchmark.finish(
             recordingURL: audioURL,
@@ -419,6 +423,7 @@ struct PresencaTests {
         #expect(!report.environment.deviceModelIdentifier.isEmpty)
         #expect(report.metrics.interruptionCount == 1)
         #expect(report.metrics.peakResidentMemoryBytes >= report.metrics.averageResidentMemoryBytes)
+        #expect(!FileManager.default.fileExists(atPath: checkpointURL.path))
     }
 
     @Test @MainActor func captureBenchmarkMetricsSummarizeBatteryThermalAndBackgroundEvidence() {
