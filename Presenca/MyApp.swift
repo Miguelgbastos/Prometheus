@@ -4,10 +4,14 @@ import SwiftData
 @main
 struct PrometheusApp: App {
     private let modelContainer: ModelContainer
+    @State private var processing: ProcessingCoordinator
 
     init() {
+        let coordinator = ProcessingCoordinator()
+        _processing = State(initialValue: coordinator)
+        TranscriptionBackgroundTaskManager.shared.registerAutomaticHandler()
         do {
-            modelContainer = try ModelContainer(for:
+            let container = try ModelContainer(for:
                 Recording.self,
                 AudioAsset.self,
                 Transcript.self,
@@ -18,6 +22,11 @@ struct PrometheusApp: App {
                 ProcessingJob.self,
                 ProcessingResult.self
             )
+            modelContainer = container
+            TranscriptionBackgroundTaskManager.shared.configure(
+                modelContainer: container,
+                coordinator: coordinator
+            )
         } catch {
             fatalError("Não foi possível preparar a biblioteca local: \(error.localizedDescription)")
         }
@@ -26,6 +35,7 @@ struct PrometheusApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .environment(processing)
         }
         .modelContainer(modelContainer)
     }

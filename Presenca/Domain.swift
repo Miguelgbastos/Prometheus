@@ -274,6 +274,8 @@ final class ProcessingJob {
     /// invalidar jobs criados por versões anteriores do app.
     var transcriptionCheckpointData: Data?
     var lastErrorMessage: String?
+    var lastErrorRetryable: Bool?
+    var automaticResumeAttempts: Int?
     var recording: Recording?
     @Relationship(deleteRule: .cascade, inverse: \ProcessingResult.job) var results: [ProcessingResult]
 
@@ -295,6 +297,8 @@ final class ProcessingJob {
         self.completedAt = nil
         self.transcriptionCheckpointData = nil
         self.lastErrorMessage = nil
+        self.lastErrorRetryable = nil
+        self.automaticResumeAttempts = 0
         self.recording = recording
         self.results = []
     }

@@ -209,3 +209,55 @@ actor SegmentedAudioChunkMaterializer: AudioChunkMaterializing {
         return root.appendingPathComponent("chunk-\(index)-\(UUID().uuidString).caf")
     }
 }
+
+nonisolated enum AudioSilencePolicy {
+    /// Aproximadamente -48 dBFS. Mantemos uma margem conservadora para não
+    /// descartar fala baixa; o Speech ainda decide nos casos limítrofes.
+    static let maximumSilentRMS: Double = 0.004
+
+    static func isSilent(sumOfSquares: Double, sampleCount: Int64) -> Bool {
+        guard sampleCount > 0 else { return true }
+        return sqrt(sumOfSquares / Double(sampleCount)) < maximumSilentRMS
+    }
+}
+
+actor AVAudioFileEnergyMeter: AudioEnergyMeasuring {
+    func isSilent(audioURL: URL) async throws -> Bool {
+        let file = try AVAudioFile(forReading: audioURL)
+        let format = file.processingFormat
+        guard format.commonFormat == .pcmFormatFloat32,
+              !format.isInterleaved else {
+            // Formatos inesperados seguem para o reconhecedor; nunca tratamos
+            // incapacidade de medir como prova de silêncio.
+            return false
+        }
+
+        var foundFrames = false
+        while true {
+            guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8_192) else {
+                return false
+            }
+            try file.read(into: buffer, frameCount: buffer.frameCapacity)
+            guard buffer.frameLength > 0 else { break }
+            foundFrames = true
+            guard let channels = buffer.floatChannelData else { return false }
+
+            var sumOfSquares = 0.0
+            for channel in 0..<Int(format.channelCount) {
+                let samples = channels[channel]
+                for frame in 0..<Int(buffer.frameLength) {
+                    let value = Double(samples[frame])
+                    sumOfSquares += value * value
+                }
+            }
+            let sampleCount = Int64(buffer.frameLength) * Int64(format.channelCount)
+            if !AudioSilencePolicy.isSilent(
+                sumOfSquares: sumOfSquares,
+                sampleCount: sampleCount
+            ) {
+                return false
+            }
+        }
+        return foundFrames
+    }
+}

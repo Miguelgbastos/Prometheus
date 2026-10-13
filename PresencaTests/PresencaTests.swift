@@ -334,10 +334,10 @@ struct PresencaTests {
     }
 
     @Test func transcriptionTimeoutIsBoundedAndScalesWithAudioDuration() {
-        #expect(TranscriptionTimeoutPolicy.timeout(forAudioDuration: 10) == 5 * 60)
-        #expect(TranscriptionTimeoutPolicy.timeout(forAudioDuration: 10 * 60) == 15 * 60)
-        #expect(TranscriptionTimeoutPolicy.timeout(forAudioDuration: 2 * 60 * 60) == 20 * 60)
-        #expect(TranscriptionTimeoutPolicy.timeout(forAudioDuration: .nan) == 5 * 60)
+        #expect(TranscriptionTimeoutPolicy.timeout(forAudioDuration: 10) == 30)
+        #expect(TranscriptionTimeoutPolicy.timeout(forAudioDuration: 60) == 120)
+        #expect(TranscriptionTimeoutPolicy.timeout(forAudioDuration: 10 * 60) == 3 * 60)
+        #expect(TranscriptionTimeoutPolicy.timeout(forAudioDuration: .nan) == 30)
     }
 
     @Test @MainActor func audioFileDurationComesFromTheClosedFile() throws {

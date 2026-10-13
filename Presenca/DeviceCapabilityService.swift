@@ -82,7 +82,7 @@ final class DeviceCapabilityService {
             persistSpeechDiagnostics()
             return
         }
-        let requested = preferredLocale ?? Locale(identifier: "pt-BR")
+        let requested = preferredLocale ?? await SpeechLocalePolicy.automaticLocale()
         guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: requested) else {
             resolvedSpeechLocaleIdentifier = requested.identifier
             speechAssetStatus = .unsupportedLocale

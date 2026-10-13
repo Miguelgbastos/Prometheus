@@ -1,6 +1,45 @@
 import Foundation
 import SwiftData
 
+nonisolated enum TranscriptionPipelineVersion {
+    static let current = "3"
+}
+
+nonisolated enum ProcessingJobResumePolicy {
+    static let maximumAutomaticResumes = 3
+
+    static func shouldAutomaticallyResume(
+        state: JobState,
+        errorIsRetryable: Bool,
+        pipelineVersion: String?,
+        automaticResumeAttempts: Int
+    ) -> Bool {
+        if state == .queued || state == .waitingForManual || state == .waitingForResources {
+            return true
+        }
+        guard state == .failed,
+              automaticResumeAttempts < maximumAutomaticResumes else {
+            return false
+        }
+        return errorIsRetryable || pipelineVersion != TranscriptionPipelineVersion.current
+    }
+}
+
+@MainActor
+final class TranscriptionWorkerGate {
+    private(set) var isRunning = false
+
+    func acquire() -> Bool {
+        guard !isRunning else { return false }
+        isRunning = true
+        return true
+    }
+
+    func release() {
+        isRunning = false
+    }
+}
+
 @MainActor
 @Observable
 final class ProcessingCoordinator {
@@ -11,7 +50,9 @@ final class ProcessingCoordinator {
     private(set) var transcriptionState: TranscriptionState = .idle
     private(set) var transcriptionProgress: Double = 0
     private(set) var transcriptionProgressLabel = ""
+    private(set) var pendingWorkRevision = 0
     private var activeRecordingIDs: Set<UUID> = []
+    private let workerGate = TranscriptionWorkerGate()
 
     private func hasUsableTranscript(for recording: Recording) -> Bool {
         recording.transcripts.contains {
@@ -27,6 +68,23 @@ final class ProcessingCoordinator {
         let job = ProcessingJob(recording: recording, profile: profile, shouldPreferMac: preference == .preferMac)
         modelContext.insert(job)
         try? modelContext.save()
+    }
+
+    func enqueueAfterRecordingIsSaved(
+        recording: Recording,
+        in modelContext: ModelContext,
+        profile: ProcessingProfile,
+        preference: ProcessingPreference
+    ) {
+        guard !hasUsableTranscript(for: recording),
+              recording.processingJobs.isEmpty else { return }
+        enqueue(
+            recording: recording,
+            in: modelContext,
+            profile: profile,
+            preference: preference
+        )
+        pendingWorkRevision += 1
     }
 
     /// A coordenação entre dispositivos será adicionada depois. Por enquanto,
@@ -56,21 +114,42 @@ final class ProcessingCoordinator {
         locale: Locale?
     ) async {
         guard !hasUsableTranscript(for: recording) else { return }
+        enqueueAfterRecordingIsSaved(
+            recording: recording,
+            in: modelContext,
+            profile: profile,
+            preference: preference
+        )
         if preference == .preferMac {
-            guard recording.processingJobs.isEmpty else { return }
-            enqueue(recording: recording, in: modelContext, profile: profile, preference: preference)
             return
         }
 
-        switch ProcessingPolicyEngine.automaticReadiness(configuration: policy, resources: resources) {
-        case .ready:
-            await transcribe(recording: recording, in: modelContext, profile: profile, locale: locale)
-        case .deferred(let reason):
-            deferInitialProcessing(
-                recording: recording,
+        await runPendingWork(
+            recordings: [recording],
+            in: modelContext,
+            policy: policy,
+            resources: resources,
+            locale: locale
+        )
+    }
+
+    func runPendingWork(
+        recordings: [Recording],
+        in modelContext: ModelContext,
+        policy: ProcessingPolicyConfiguration,
+        resources: ProcessingResourceSnapshot,
+        locale: Locale?
+    ) async {
+        guard workerGate.acquire() else { return }
+        defer { workerGate.release() }
+
+        for recording in recordings.sorted(by: { $0.createdAt < $1.createdAt }) {
+            await processQueuedLocalWorkIfNeeded(
+                for: recording,
                 in: modelContext,
-                profile: profile,
-                reason: reason
+                policy: policy,
+                resources: resources,
+                locale: locale
             )
         }
     }
@@ -98,11 +177,19 @@ final class ProcessingCoordinator {
         guard !activeRecordingIDs.contains(recording.id),
               !hasUsableTranscript(for: recording),
               let job = recording.processingJobs.first(where: { job in
-                  job.state == .queued || job.state == .waitingForManual || job.state == .waitingForResources
+                  ProcessingJobResumePolicy.shouldAutomaticallyResume(
+                      state: job.state,
+                      errorIsRetryable: job.lastErrorRetryable ?? false,
+                      pipelineVersion: job.pipelineVersion,
+                      automaticResumeAttempts: job.automaticResumeAttempts ?? 0
+                  )
               }) else { return }
 
         switch ProcessingPolicyEngine.automaticReadiness(configuration: policy, resources: resources) {
         case .ready:
+            if job.state == .failed {
+                job.automaticResumeAttempts = (job.automaticResumeAttempts ?? 0) + 1
+            }
             job.stateRaw = JobState.queued.rawValue
             job.deferralReasonRaw = nil
             await transcribe(recording: recording, in: modelContext, profile: job.profile, locale: locale)
@@ -125,6 +212,12 @@ final class ProcessingCoordinator {
         locale: Locale?
     ) async {
         guard !hasUsableTranscript(for: recording) else { return }
+        recording.processingJobs
+            .filter { $0.state == .failed }
+            .forEach {
+                $0.automaticResumeAttempts = 0
+                $0.lastErrorRetryable = true
+            }
         switch ProcessingPolicyEngine.manualReadiness(resources: resources) {
         case .ready:
             await transcribe(recording: recording, in: modelContext, profile: profile, locale: locale)
@@ -225,12 +318,13 @@ final class ProcessingCoordinator {
         })
             ?? ProcessingJob(recording: recording, profile: profile, shouldPreferMac: false)
         job.profileRaw = profile.rawValue
-        job.pipelineVersion = "2"
+        job.pipelineVersion = TranscriptionPipelineVersion.current
         job.stateRaw = JobState.processing.rawValue
         job.deferralReasonRaw = nil
         job.startedAt = .now
         job.completedAt = nil
         job.lastErrorMessage = nil
+        job.lastErrorRetryable = nil
         if job.modelContext == nil { modelContext.insert(job) }
         try? modelContext.save()
 
@@ -254,8 +348,14 @@ final class ProcessingCoordinator {
                 locale: locale,
                 checkpoint: checkpoint,
                 progress: { [weak self] value, label in
-                    self?.transcriptionProgress = value
-                    self?.transcriptionProgressLabel = label
+                    guard let self else { return }
+                    self.transcriptionProgress = max(self.transcriptionProgress, value)
+                    self.transcriptionProgressLabel = label
+                    TranscriptionBackgroundTaskManager.shared.updateProgress(
+                        recordingID: recording.id,
+                        fraction: value,
+                        label: label
+                    )
                 },
                 checkpointUpdated: { checkpoint in
                     job.transcriptionCheckpointData = try JSONEncoder().encode(checkpoint)
@@ -289,6 +389,8 @@ final class ProcessingCoordinator {
             job.completedAt = .now
             job.transcriptionCheckpointData = nil
             job.lastErrorMessage = nil
+            job.lastErrorRetryable = nil
+            job.automaticResumeAttempts = 0
             persistInitialResult(
                 for: transcript,
                 in: recording,
@@ -312,6 +414,7 @@ final class ProcessingCoordinator {
             job.stateRaw = JobState.failed.rawValue
             job.completedAt = .now
             job.lastErrorMessage = message
+            job.lastErrorRetryable = TranscriptionErrorMapper.isRetryable(error)
             if let transcriptionError = error as? TranscriptionError,
                case .insufficientContent = transcriptionError {
                 // Reutilizar um checkpoint completo reproduziria para sempre o

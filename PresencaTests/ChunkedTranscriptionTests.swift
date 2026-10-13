@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import Testing
 @testable import Presenca
 
@@ -48,7 +49,7 @@ struct ChunkedTranscriptionTests {
             locale: Locale(identifier: "pt-BR"),
             checkpoint: nil,
             progress: { _, _ in },
-            checkpointUpdated: { checkpoint.value = $0 }
+            checkpointUpdated: { checkpoint.store($0) }
         )
 
         #expect(output.segments.map(\.text) == ["primeiro", "segundo"])
@@ -71,7 +72,7 @@ struct ChunkedTranscriptionTests {
             locale: Locale(identifier: "pt-BR"),
             checkpoint: nil,
             progress: { _, _ in },
-            checkpointUpdated: { checkpoint.value = $0 }
+            checkpointUpdated: { checkpoint.store($0) }
         )
 
         let calls = await recognizer.calls
@@ -80,6 +81,7 @@ struct ChunkedTranscriptionTests {
         #expect(calls == [0, 0])
         #expect(sleepCount == 1)
         #expect(checkpoint.value?.chunks[0].attempts == 2)
+        #expect(checkpoint.updateCount == 1)
     }
 
     @Test @MainActor func resumeSkipsTheChunkAlreadyPersisted() async throws {
@@ -90,7 +92,7 @@ struct ChunkedTranscriptionTests {
         let checkpoint = CheckpointBox()
         let firstEngine = makeEngine(
             recognizer: firstRecognizer,
-            retryPolicy: .init(maxRetries: 0, initialDelay: 0)
+            retryPolicy: .init(maxAttempts: 1, initialDelay: 0)
         )
 
         await #expect(throws: TranscriptionError.self) {
@@ -99,7 +101,7 @@ struct ChunkedTranscriptionTests {
                 locale: Locale(identifier: "pt-BR"),
                 checkpoint: nil,
                 progress: { _, _ in },
-                checkpointUpdated: { checkpoint.value = $0 }
+                checkpointUpdated: { checkpoint.store($0) }
             )
         }
         let saved = try #require(checkpoint.value)
@@ -117,7 +119,7 @@ struct ChunkedTranscriptionTests {
             locale: Locale(identifier: "pt-BR"),
             checkpoint: restored,
             progress: { _, _ in },
-            checkpointUpdated: { checkpoint.value = $0 }
+            checkpointUpdated: { checkpoint.store($0) }
         )
 
         let resumedCalls = await resumedRecognizer.calls
@@ -136,11 +138,106 @@ struct ChunkedTranscriptionTests {
             locale: Locale(identifier: "pt-BR"),
             checkpoint: nil,
             progress: { _, _ in },
-            checkpointUpdated: { checkpoint.value = $0 }
+            checkpointUpdated: { checkpoint.store($0) }
         )
 
         #expect(output.text.isEmpty)
         #expect(checkpoint.value?.chunks[0].isCompleted == true)
+        #expect(checkpoint.updateCount == 1)
+        let calls = await recognizer.recordedCalls()
+        #expect(calls == [0])
+    }
+
+    @Test @MainActor func energyGateSkipsSilentAudioWithoutCallingRecognizer() async throws {
+        let recognizer = FakeChunkRecognizer(outcomes: [:])
+        let energyMeter = FakeEnergyMeter(isSilent: true)
+        let checkpoint = CheckpointBox()
+
+        let output = try await makeEngine(
+            recognizer: recognizer,
+            energyMeter: energyMeter
+        ).transcribe(
+            audio: descriptor(duration: 30),
+            locale: Locale(identifier: "pt-BR"),
+            checkpoint: nil,
+            progress: { _, _ in },
+            checkpointUpdated: { checkpoint.store($0) }
+        )
+
+        #expect(output.text.isEmpty)
+        let calls = await recognizer.recordedCalls()
+        let measurements = await energyMeter.measurementCount
+        #expect(calls.isEmpty)
+        #expect(measurements == 1)
+        #expect(checkpoint.updateCount == 1)
+    }
+
+    @Test @MainActor func retryableFailureStopsAtTheGlobalAttemptCap() async {
+        let failures = Array(
+            repeating: FakeRecognitionOutcome.failure(
+                domain: "kAFAssistantErrorDomain",
+                code: 1107
+            ),
+            count: 4
+        )
+        let recognizer = FakeChunkRecognizer(outcomes: [0: failures])
+        let scheduler = FakeRetryScheduler()
+        let engine = makeEngine(
+            recognizer: recognizer,
+            scheduler: scheduler,
+            retryPolicy: .init(maxAttempts: 4, initialDelay: 0)
+        )
+
+        await #expect(throws: TranscriptionError.self) {
+            try await engine.transcribe(
+                audio: descriptor(duration: 30),
+                locale: Locale(identifier: "pt-BR"),
+                checkpoint: nil,
+                progress: { _, _ in },
+                checkpointUpdated: { _ in }
+            )
+        }
+
+        let callCount = await recognizer.recordedCalls().count
+        let sleepCount = await scheduler.recordedSleepCount()
+        #expect(callCount == 4)
+        #expect(sleepCount == 3)
+    }
+
+    @Test @MainActor func partialRecognitionAdvancesElapsedAudioProgress() async throws {
+        let recognizer = FakeChunkRecognizer(
+            outcomes: [0: [.success(chunk(text: "fala", start: 1, end: 12))]],
+            progressByChunk: [0: 12]
+        )
+        let progress = ProgressBox()
+
+        _ = try await makeEngine(recognizer: recognizer).transcribe(
+            audio: descriptor(duration: 30),
+            locale: Locale(identifier: "pt-BR"),
+            checkpoint: nil,
+            progress: { value, label in progress.store(value: value, label: label) },
+            checkpointUpdated: { _ in }
+        )
+
+        #expect(progress.values.contains { $0 >= 0.4 })
+        #expect(progress.labels.contains { $0.contains("00:12 de 00:30") })
+    }
+
+    @Test @MainActor func expirationCancellationKeepsIncompleteChunkOutOfCheckpoint() async {
+        let recognizer = FakeChunkRecognizer(outcomes: [0: [.cancelled]])
+        let checkpoint = CheckpointBox()
+
+        await #expect(throws: CancellationError.self) {
+            try await makeEngine(recognizer: recognizer).transcribe(
+                audio: descriptor(duration: 30),
+                locale: Locale(identifier: "pt-BR"),
+                checkpoint: nil,
+                progress: { _, _ in },
+                checkpointUpdated: { checkpoint.store($0) }
+            )
+        }
+
+        #expect(checkpoint.updateCount == 0)
     }
 
     @Test func assistantConnectionErrorMapsToFriendlyPortuguese() {
@@ -152,15 +249,164 @@ struct ChunkedTranscriptionTests {
         #expect(!message.contains("1107"))
     }
 
+    @Test func silencePolicyUsesRMSAndKeepsQuietSpeechAboveTheThreshold() {
+        #expect(AudioSilencePolicy.isSilent(sumOfSquares: 0, sampleCount: 48_000))
+        #expect(!AudioSilencePolicy.isSilent(sumOfSquares: 4, sampleCount: 48_000))
+    }
+
+    @Test func retryBackoffIsExponential() {
+        let policy = TranscriptionRetryPolicy(maxAttempts: 4, initialDelay: 1)
+        #expect(policy.delay(beforeRetry: 1) == .seconds(1))
+        #expect(policy.delay(beforeRetry: 2) == .seconds(2))
+        #expect(policy.delay(beforeRetry: 3) == .seconds(4))
+    }
+
+    @Test func failedJobsResumeOnlyWhenRetryableOrFromAnOlderPipeline() {
+        #expect(ProcessingJobResumePolicy.shouldAutomaticallyResume(
+            state: .failed,
+            errorIsRetryable: true,
+            pipelineVersion: TranscriptionPipelineVersion.current,
+            automaticResumeAttempts: 0
+        ))
+        #expect(ProcessingJobResumePolicy.shouldAutomaticallyResume(
+            state: .failed,
+            errorIsRetryable: false,
+            pipelineVersion: "2",
+            automaticResumeAttempts: 0
+        ))
+        #expect(!ProcessingJobResumePolicy.shouldAutomaticallyResume(
+            state: .failed,
+            errorIsRetryable: true,
+            pipelineVersion: TranscriptionPipelineVersion.current,
+            automaticResumeAttempts: ProcessingJobResumePolicy.maximumAutomaticResumes
+        ))
+    }
+
+    @Test @MainActor func savingANewRecordingCreatesExactlyOneQueuedJob() throws {
+        let container = try makeModelContainer()
+        let context = ModelContext(container)
+        let recording = Recording(
+            title: "Nova reunião",
+            duration: 120,
+            originalAudioPath: "OriginalAudio/new.m4a"
+        )
+        context.insert(recording)
+        let coordinator = ProcessingCoordinator()
+        let initialRevision = coordinator.pendingWorkRevision
+
+        coordinator.enqueueAfterRecordingIsSaved(
+            recording: recording,
+            in: context,
+            profile: .balanced,
+            preference: .iPhoneFirst
+        )
+        coordinator.enqueueAfterRecordingIsSaved(
+            recording: recording,
+            in: context,
+            profile: .balanced,
+            preference: .iPhoneFirst
+        )
+
+        #expect(recording.processingJobs.count == 1)
+        #expect(recording.processingJobs[0].state == .queued)
+        #expect(coordinator.pendingWorkRevision == initialRevision + 1)
+    }
+
+    @Test @MainActor func appWorkerGateAllowsOnlyOneTranscriptionLoop() {
+        let gate = TranscriptionWorkerGate()
+        #expect(gate.acquire())
+        #expect(!gate.acquire())
+        gate.release()
+        #expect(gate.acquire())
+    }
+
+    @Test func backgroundPoliciesUsePermittedIdentifiersAndExternalPower() {
+        let id = BackgroundTranscriptionPolicy.continuedIdentifier(
+            recordingID: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+        )
+        #expect(id.hasPrefix(BackgroundTranscriptionPolicy.continuedPrefix))
+        #expect(BackgroundTranscriptionPolicy.continuedWildcard.hasSuffix(".*"))
+        #expect(BackgroundTranscriptionPolicy.automaticRequiresExternalPower)
+    }
+
+    @Test func speechAnalyzerFeatureFlagIsOffByDefaultStrategy() {
+        #expect(SpeechProviderStrategy.selected(useSpeechAnalyzer: false) == .speechRecognizer)
+        #expect(SpeechProviderStrategy.selected(useSpeechAnalyzer: true) == .speechAnalyzerWithFallback)
+    }
+
+    @Test func engineMetadataNamesTheProviderThatProducedTheTranscript() {
+        let analyzer = SpeechRecognitionProviderDescriptor(
+            name: "SpeechAnalyzer on-device",
+            version: "SpeechAnalyzer test"
+        )
+        let summary = SpeechProviderMetadata.summary(
+            providers: [analyzer],
+            osVersion: "iOS test"
+        )
+
+        #expect(summary == analyzer)
+    }
+
+    @Test @MainActor func analyzerFailureFallsBackToSpeechRecognizerAndReportsActualProvider() async throws {
+        let primary = FakeChunkRecognizer(outcomes: [
+            0: [.failure(domain: "SpeechAnalyzerTest", code: 1)]
+        ])
+        let expectedProvider = SpeechRecognitionProviderDescriptor(
+            name: "SFSpeechRecognizer on-device",
+            version: "test"
+        )
+        let fallback = FakeChunkRecognizer(outcomes: [
+            0: [
+                .success(
+                    RecognizedAudioChunk(
+                        text: "fallback",
+                        segments: [],
+                        provider: expectedProvider
+                    )
+                )
+            ]
+        ])
+        let recognizer = FallbackSpeechChunkRecognizer(primary: primary, fallback: fallback)
+
+        let result = try await recognizer.recognize(
+            audioURL: URL(fileURLWithPath: "/tmp/0.caf"),
+            locale: Locale(identifier: "pt-BR"),
+            timeout: 30,
+            progress: { _ in }
+        )
+
+        #expect(result.provider == expectedProvider)
+        let fallbackCalls = await fallback.recordedCalls()
+        #expect(fallbackCalls == [0])
+    }
+
+    @Test func automaticLocaleUsesDeviceLanguageAndFallsBackToPortuguese() {
+        let supported = [Locale(identifier: "pt-BR"), Locale(identifier: "en-US")]
+        #expect(
+            SpeechLocalePolicy.preferredAutomaticLocale(
+                deviceLocale: Locale(identifier: "en-GB"),
+                supportedLocales: supported
+            ).identifier(.bcp47) == "en-US"
+        )
+        #expect(
+            SpeechLocalePolicy.preferredAutomaticLocale(
+                deviceLocale: Locale(identifier: "zz-ZZ"),
+                supportedLocales: supported
+            ).identifier(.bcp47) == "pt-BR"
+        )
+    }
+
     @MainActor
     private func makeEngine(
         recognizer: FakeChunkRecognizer,
+        energyMeter: FakeEnergyMeter = FakeEnergyMeter(isSilent: false),
         scheduler: FakeRetryScheduler = FakeRetryScheduler(),
         retryPolicy: TranscriptionRetryPolicy = .default
     ) -> ChunkedTranscriptionEngine {
         ChunkedTranscriptionEngine(
             recognizer: recognizer,
             materializer: FakeChunkMaterializer(),
+            energyMeter: energyMeter,
             scheduler: scheduler,
             retryPolicy: retryPolicy
         )
@@ -178,24 +424,54 @@ struct ChunkedTranscriptionTests {
             ]
         )
     }
+
+    @MainActor
+    private func makeModelContainer() throws -> ModelContainer {
+        try ModelContainer(
+            for: Recording.self,
+            AudioAsset.self,
+            Transcript.self,
+            TranscriptSegment.self,
+            Speaker.self,
+            MeetingAnalysis.self,
+            AnalysisItem.self,
+            ProcessingJob.self,
+            ProcessingResult.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+    }
 }
 
 private enum FakeRecognitionOutcome: Sendable {
     case success(RecognizedAudioChunk)
     case failure(domain: String, code: Int)
+    case cancelled
 }
 
 private actor FakeChunkRecognizer: SpeechChunkRecognizing {
     private var outcomes: [Int: [FakeRecognitionOutcome]]
     private(set) var calls: [Int] = []
+    private let progressByChunk: [Int: TimeInterval]
 
-    init(outcomes: [Int: [FakeRecognitionOutcome]]) {
+    init(
+        outcomes: [Int: [FakeRecognitionOutcome]],
+        progressByChunk: [Int: TimeInterval] = [:]
+    ) {
         self.outcomes = outcomes
+        self.progressByChunk = progressByChunk
     }
 
-    func recognize(audioURL: URL, locale: Locale, timeout: TimeInterval) async throws -> RecognizedAudioChunk {
+    func recognize(
+        audioURL: URL,
+        locale: Locale,
+        timeout: TimeInterval,
+        progress: @escaping @MainActor @Sendable (TimeInterval) -> Void
+    ) async throws -> RecognizedAudioChunk {
         let index = Int(audioURL.deletingPathExtension().lastPathComponent) ?? -1
         calls.append(index)
+        if let elapsed = progressByChunk[index] {
+            await progress(elapsed)
+        }
         guard var queue = outcomes[index], !queue.isEmpty else {
             throw NSError(domain: "FakeMissingOutcome", code: index)
         }
@@ -206,7 +482,13 @@ private actor FakeChunkRecognizer: SpeechChunkRecognizing {
             return result
         case let .failure(domain, code):
             throw NSError(domain: domain, code: code)
+        case .cancelled:
+            throw CancellationError()
         }
+    }
+
+    func recordedCalls() -> [Int] {
+        calls
     }
 }
 
@@ -219,6 +501,20 @@ private actor FakeChunkMaterializer: AudioChunkMaterializing {
     }
 
     func remove(_ chunk: MaterializedAudioChunk) async {}
+}
+
+private actor FakeEnergyMeter: AudioEnergyMeasuring {
+    let isSilent: Bool
+    private(set) var measurementCount = 0
+
+    init(isSilent: Bool) {
+        self.isSilent = isSilent
+    }
+
+    func isSilent(audioURL: URL) async throws -> Bool {
+        measurementCount += 1
+        return isSilent
+    }
 }
 
 nonisolated private struct FakeRetryScheduler: TranscriptionRetryScheduling {
@@ -248,4 +544,21 @@ private actor RetrySleepRecorder {
 @MainActor
 private final class CheckpointBox {
     var value: TranscriptionCheckpoint?
+    private(set) var updateCount = 0
+
+    func store(_ checkpoint: TranscriptionCheckpoint) {
+        value = checkpoint
+        updateCount += 1
+    }
+}
+
+@MainActor
+private final class ProgressBox {
+    private(set) var values: [Double] = []
+    private(set) var labels: [String] = []
+
+    func store(value: Double, label: String) {
+        values.append(value)
+        labels.append(label)
+    }
 }

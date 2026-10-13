@@ -38,6 +38,12 @@
     <key>UIBackgroundModes</key>
     <array>
         <string>audio</string>
+        <string>processing</string>
+    </array>
+    <key>BGTaskSchedulerPermittedIdentifiers</key>
+    <array>
+        <string>com.miguelbastos.presenca.mvp.transcription.processing</string>
+        <string>com.miguelbastos.presenca.mvp.transcription.continued.*</string>
     </array>
     <key>UISupportedInterfaceOrientations</key>
     <array>

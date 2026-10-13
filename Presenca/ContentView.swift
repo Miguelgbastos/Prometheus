@@ -4,9 +4,9 @@ import SwiftData
 struct ContentView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(ProcessingCoordinator.self) private var processing
     @Query private var recordings: [Recording]
     @State private var capabilities = DeviceCapabilityService()
-    @State private var processing = ProcessingCoordinator()
     @State private var resources = ResourceMonitor()
     @AppStorage("processingSchedule") private var scheduleRaw = ProcessingSchedule.automatic.rawValue
     @AppStorage("deferBelowTwentyPercent") private var deferBelowTwentyPercent = true
@@ -26,8 +26,7 @@ struct ContentView: View {
             SettingsView()
                 .tabItem { Label("Ajustes", systemImage: "gearshape") }
         }
-        .environment(processing)
-        .task {
+        .task(id: processing.pendingWorkRevision) {
             await recoverAndResumePendingProcessing()
         }
         .onChange(of: recordings.map(\.id)) { _, _ in
@@ -52,14 +51,22 @@ struct ContentView: View {
             _ = RecordingFileManager.reconcileDuration(for: recording, in: modelContext)
             processing.refreshFallbacks(for: recording, in: modelContext)
             processing.restoreInitialResultIfNeeded(for: recording, in: modelContext)
-            await processing.processQueuedLocalWorkIfNeeded(
-                for: recording,
-                in: modelContext,
-                policy: processingPolicy,
-                resources: resources.processingSnapshot,
-                locale: selectedTranscriptionLocale
-            )
         }
+        if processingPolicy.schedule != .manual,
+           recordings.contains(where: { recording in
+               recording.processingJobs.contains {
+                   $0.state != .completed && $0.state != .waitingForMac
+               }
+           }) {
+            TranscriptionBackgroundTaskManager.shared.scheduleAutomaticProcessing()
+        }
+        await processing.runPendingWork(
+            recordings: recordings,
+            in: modelContext,
+            policy: processingPolicy,
+            resources: resources.processingSnapshot,
+            locale: selectedTranscriptionLocale
+        )
     }
 
     private var processingPolicy: ProcessingPolicyConfiguration {
@@ -70,11 +77,14 @@ struct ContentView: View {
     }
 
     private var selectedTranscriptionLocale: Locale? {
-        Locale(identifier: transcriptionLocaleIdentifier == "automatic" ? "pt-BR" : transcriptionLocaleIdentifier)
+        transcriptionLocaleIdentifier == "automatic"
+            ? nil
+            : Locale(identifier: transcriptionLocaleIdentifier)
     }
 }
 
 #Preview {
     ContentView()
         .modelContainer(for: [Recording.self, AudioAsset.self, Transcript.self, TranscriptSegment.self, Speaker.self, MeetingAnalysis.self, AnalysisItem.self, ProcessingJob.self, ProcessingResult.self], inMemory: true)
+        .environment(ProcessingCoordinator())
 }

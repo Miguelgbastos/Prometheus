@@ -44,10 +44,35 @@ nonisolated protocol AudioChunkMaterializing: Sendable {
 nonisolated struct RecognizedAudioChunk: Sendable, Equatable {
     let text: String
     let segments: [TranscriptSegmentDraft]
+    let provider: SpeechRecognitionProviderDescriptor?
+
+    init(
+        text: String,
+        segments: [TranscriptSegmentDraft],
+        provider: SpeechRecognitionProviderDescriptor? = nil
+    ) {
+        self.text = text
+        self.segments = segments
+        self.provider = provider
+    }
+}
+
+nonisolated struct SpeechRecognitionProviderDescriptor: Codable, Sendable, Equatable, Hashable {
+    let name: String
+    let version: String
 }
 
 nonisolated protocol SpeechChunkRecognizing: Sendable {
-    func recognize(audioURL: URL, locale: Locale, timeout: TimeInterval) async throws -> RecognizedAudioChunk
+    func recognize(
+        audioURL: URL,
+        locale: Locale,
+        timeout: TimeInterval,
+        progress: @escaping @MainActor @Sendable (TimeInterval) -> Void
+    ) async throws -> RecognizedAudioChunk
+}
+
+nonisolated protocol AudioEnergyMeasuring: Sendable {
+    func isSilent(audioURL: URL) async throws -> Bool
 }
 
 nonisolated protocol TranscriptionRetryScheduling: Sendable {
@@ -61,9 +86,9 @@ nonisolated struct ContinuousTranscriptionRetryScheduler: TranscriptionRetrySche
 }
 
 nonisolated struct TranscriptionRetryPolicy: Sendable, Equatable {
-    static let `default` = TranscriptionRetryPolicy(maxRetries: 2, initialDelay: 1)
+    static let `default` = TranscriptionRetryPolicy(maxAttempts: 4, initialDelay: 1)
 
-    let maxRetries: Int
+    let maxAttempts: Int
     let initialDelay: TimeInterval
 
     func delay(beforeRetry retry: Int) -> Duration {
@@ -83,10 +108,32 @@ nonisolated struct TranscriptionChunkCheckpoint: Codable, Sendable, Equatable {
 nonisolated struct RecognizedAudioChunkCheckpoint: Codable, Sendable, Equatable {
     let text: String
     let segments: [TranscriptSegmentDraft]
+    let provider: SpeechRecognitionProviderDescriptor?
+
+    init(
+        text: String,
+        segments: [TranscriptSegmentDraft],
+        provider: SpeechRecognitionProviderDescriptor? = nil
+    ) {
+        self.text = text
+        self.segments = segments
+        self.provider = provider
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case text, segments, provider
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        text = try container.decode(String.self, forKey: .text)
+        segments = try container.decode([TranscriptSegmentDraft].self, forKey: .segments)
+        provider = try container.decodeIfPresent(SpeechRecognitionProviderDescriptor.self, forKey: .provider)
+    }
 }
 
 nonisolated struct TranscriptionCheckpoint: Codable, Sendable, Equatable {
-    static let currentVersion = 1
+    static let currentVersion = 2
 
     let version: Int
     let audioDuration: TimeInterval
@@ -114,6 +161,7 @@ nonisolated struct ChunkedTranscriptionOutput: Sendable, Equatable {
     let text: String
     let segments: [TranscriptSegmentDraft]
     let checkpoint: TranscriptionCheckpoint
+    let providers: Set<SpeechRecognitionProviderDescriptor>
 }
 
 nonisolated enum SpeechFailureDisposition: Sendable {
@@ -152,11 +200,20 @@ nonisolated enum TranscriptionErrorMapper {
             return mapped.localizedDescription
         }
     }
+
+    static func isRetryable(_ error: Error) -> Bool {
+        if let transcriptionError = error as? TranscriptionError {
+            return transcriptionError.isRetryable
+        }
+        if case .retryable = disposition(for: error) { return true }
+        return false
+    }
 }
 
 actor ChunkedTranscriptionEngine {
     private let recognizer: any SpeechChunkRecognizing
     private let materializer: any AudioChunkMaterializing
+    private let energyMeter: any AudioEnergyMeasuring
     private let scheduler: any TranscriptionRetryScheduling
     private let chunkingPolicy: TranscriptionChunkingPolicy
     private let retryPolicy: TranscriptionRetryPolicy
@@ -164,12 +221,14 @@ actor ChunkedTranscriptionEngine {
     init(
         recognizer: any SpeechChunkRecognizing,
         materializer: any AudioChunkMaterializing,
+        energyMeter: any AudioEnergyMeasuring = AVAudioFileEnergyMeter(),
         scheduler: any TranscriptionRetryScheduling = ContinuousTranscriptionRetryScheduler(),
         chunkingPolicy: TranscriptionChunkingPolicy = .default,
         retryPolicy: TranscriptionRetryPolicy = .default
     ) {
         self.recognizer = recognizer
         self.materializer = materializer
+        self.energyMeter = energyMeter
         self.scheduler = scheduler
         self.chunkingPolicy = chunkingPolicy
         self.retryPolicy = retryPolicy
@@ -200,7 +259,6 @@ actor ChunkedTranscriptionEngine {
                 localeIdentifier: localeIdentifier,
                 chunks: plans
             )
-            try await checkpointUpdated(checkpoint)
         }
 
         for position in checkpoint.chunks.indices {
@@ -215,47 +273,74 @@ actor ChunkedTranscriptionEngine {
             let prepared = try await materializer.materialize(audio: audio, chunk: plan)
 
             do {
-                var retries = 0
-                while true {
-                    try Task.checkCancellation()
-                    checkpoint.chunks[position].attempts += 1
-                    checkpoint.chunks[position].lastErrorMessage = nil
+                if try await energyMeter.isSilent(audioURL: prepared.url) {
+                    checkpoint.chunks[position].result = RecognizedAudioChunkCheckpoint(
+                        text: "",
+                        segments: []
+                    )
                     try await checkpointUpdated(checkpoint)
+                    await materializer.remove(prepared)
+                    continue
+                }
+
+                var attempts = 0
+                recognitionLoop: while attempts < retryPolicy.maxAttempts {
+                    try Task.checkCancellation()
+                    attempts += 1
 
                     do {
                         let recognized = try await recognizer.recognize(
                             audioURL: prepared.url,
                             locale: locale,
-                            timeout: TranscriptionTimeoutPolicy.timeout(forAudioDuration: plan.duration)
+                            timeout: TranscriptionTimeoutPolicy.timeout(forAudioDuration: plan.duration),
+                            progress: { elapsed in
+                                let absoluteTime = max(
+                                    plan.contentStart,
+                                    min(audio.duration, plan.audioStart + max(0, elapsed))
+                                )
+                                let value = absoluteTime / max(1, audio.duration)
+                                progress(
+                                    value,
+                                    "Trecho \(position + 1) de \(plans.count) • \(Self.clock(absoluteTime)) de \(Self.clock(audio.duration))"
+                                )
+                            }
                         )
+                        checkpoint.chunks[position].attempts += attempts
+                        checkpoint.chunks[position].lastErrorMessage = nil
                         checkpoint.chunks[position].result = Self.offsetAndTrim(recognized, for: plan)
                         try await checkpointUpdated(checkpoint)
-                        break
+                        break recognitionLoop
                     } catch {
                         if error is CancellationError { throw error }
                         switch TranscriptionErrorMapper.disposition(for: error) {
                         case .silent:
+                            checkpoint.chunks[position].attempts += attempts
+                            checkpoint.chunks[position].lastErrorMessage = nil
                             checkpoint.chunks[position].result = RecognizedAudioChunkCheckpoint(
                                 text: "",
                                 segments: []
                             )
                             try await checkpointUpdated(checkpoint)
-                            break
-                        case .retryable(let mapped) where retries < retryPolicy.maxRetries:
-                            retries += 1
-                            checkpoint.chunks[position].lastErrorMessage = mapped.localizedDescription
-                            try await checkpointUpdated(checkpoint)
-                            try await scheduler.sleep(for: retryPolicy.delay(beforeRetry: retries))
+                            break recognitionLoop
+                        case .retryable where attempts < retryPolicy.maxAttempts:
+                            try await scheduler.sleep(for: retryPolicy.delay(beforeRetry: attempts))
                         case .retryable(let mapped), .fatal(let mapped):
-                            checkpoint.chunks[position].lastErrorMessage = mapped.localizedDescription
-                            try await checkpointUpdated(checkpoint)
                             throw TranscriptionError.chunkFailed(
                                 current: position + 1,
                                 total: plans.count,
-                                reason: mapped.localizedDescription
+                                reason: mapped.localizedDescription,
+                                retryable: TranscriptionErrorMapper.isRetryable(mapped)
                             )
                         }
                     }
+                }
+                guard checkpoint.chunks[position].isCompleted else {
+                    throw TranscriptionError.chunkFailed(
+                        current: position + 1,
+                        total: plans.count,
+                        reason: TranscriptionError.serviceInterrupted.localizedDescription,
+                        retryable: true
+                    )
                 }
             } catch {
                 await materializer.remove(prepared)
@@ -272,7 +357,8 @@ actor ChunkedTranscriptionEngine {
         return ChunkedTranscriptionOutput(
             text: merged.text,
             segments: merged.segments,
-            checkpoint: checkpoint
+            checkpoint: checkpoint,
+            providers: Set(checkpoint.chunks.compactMap(\.result?.provider))
         )
     }
 
@@ -297,7 +383,16 @@ actor ChunkedTranscriptionEngine {
         let text = offsetSegments.isEmpty
             ? (recognized.segments.isEmpty ? recognized.text : "")
             : offsetSegments.map(\.text).joined(separator: " ")
-        return RecognizedAudioChunkCheckpoint(text: text, segments: offsetSegments)
+        return RecognizedAudioChunkCheckpoint(
+            text: text,
+            segments: offsetSegments,
+            provider: recognized.provider
+        )
+    }
+
+    private static func clock(_ duration: TimeInterval) -> String {
+        let seconds = max(0, Int(duration.rounded(.down)))
+        return String(format: "%02d:%02d", seconds / 60, seconds % 60)
     }
 }
 
@@ -324,7 +419,10 @@ nonisolated enum TranscriptChunkMerger {
             }
             text = mergeText(text, with: chunk.text)
         }
-        return RecognizedAudioChunk(text: text, segments: segments.sorted { $0.startTime < $1.startTime })
+        return RecognizedAudioChunk(
+            text: text,
+            segments: segments.sorted { $0.startTime < $1.startTime }
+        )
     }
 
     private static func isDuplicate(
