@@ -209,7 +209,8 @@ actor AppleSpeechTranscriptionProvider: TranscriptionProvider {
         requested: Locale?,
         progress: @escaping @MainActor @Sendable (Double, String) -> Void
     ) async throws -> Locale {
-        let requested = requested ?? await SpeechLocalePolicy.automaticLocale()
+        let automaticLocale = await SpeechLocalePolicy.automaticLocale()
+        let requested = requested ?? automaticLocale
         guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: requested) else {
             throw TranscriptionError.unsupportedLocale(requested)
         }
