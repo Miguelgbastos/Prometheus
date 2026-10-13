@@ -7,6 +7,46 @@ import UIKit
 /// `AVAudioRecorder`. Não participa da biblioteca, SwiftData ou processamento.
 @MainActor
 final class CaptureBenchmarkRecorder {
+    enum Scenario: String, CaseIterable, Codable, Sendable, Equatable {
+        case adHoc
+        case twoMinutes
+        case fiveMinutes
+        case tenMinutes
+        case twoHoursLocked
+
+        nonisolated var minimumDuration: TimeInterval? {
+            switch self {
+            case .adHoc: nil
+            case .twoMinutes: 2 * 60
+            case .fiveMinutes: 5 * 60
+            case .tenMinutes: 10 * 60
+            case .twoHoursLocked: 2 * 60 * 60
+            }
+        }
+
+        nonisolated var requiresBackgroundRoundTrip: Bool {
+            self == .twoHoursLocked
+        }
+
+        nonisolated static func from(arguments: [String]) -> Scenario {
+            guard let index = arguments.firstIndex(of: "-captureBenchmarkScenario"),
+                  arguments.indices.contains(index + 1) else { return Scenario.adHoc }
+            return switch arguments[index + 1].lowercased() {
+            case "2m", "two-minutes": Scenario.twoMinutes
+            case "5m", "five-minutes": Scenario.fiveMinutes
+            case "10m", "ten-minutes": Scenario.tenMinutes
+            case "2h", "two-hours-locked": Scenario.twoHoursLocked
+            default: Scenario.adHoc
+            }
+        }
+    }
+
+    enum AssessmentOutcome: String, Codable, Sendable, Equatable {
+        case captured
+        case passed
+        case incomplete
+    }
+
     /// Identifica o ambiente que realmente produziu a evidência do Gate A.
     /// O relatório continua local e não inclui conteúdo do áudio.
     struct RuntimeEnvironment: Codable, Sendable, Equatable {
@@ -146,11 +186,17 @@ final class CaptureBenchmarkRecorder {
         let events: [Event]
     }
 
+    struct Assessment: Codable, Sendable, Equatable {
+        let outcome: AssessmentOutcome
+        let unmetCriteria: [String]
+    }
+
     struct Report: Codable, Sendable, Equatable {
         let schemaVersion: Int
         let sessionID: UUID
         let startedAt: Date
         let endedAt: Date
+        let scenario: Scenario
         let environment: RuntimeEnvironment
         let capture: CaptureConfiguration
         let audio: AudioSummary
@@ -160,10 +206,12 @@ final class CaptureBenchmarkRecorder {
         let interruptions: [String]
         let events: [Event]
         let metrics: Metrics
+        let assessment: Assessment
     }
 
     private let enabled: Bool
     private let outputDirectory: URL?
+    private let scenario: Scenario
     private var sessionID: UUID?
     private var startedAt: Date?
     private var capture: CaptureConfiguration?
@@ -175,10 +223,12 @@ final class CaptureBenchmarkRecorder {
 
     init(
         enabled: Bool = ProcessInfo.processInfo.arguments.contains("-captureBenchmark"),
-        outputDirectory: URL? = nil
+        outputDirectory: URL? = nil,
+        arguments: [String] = ProcessInfo.processInfo.arguments
     ) {
         self.enabled = enabled
         self.outputDirectory = outputDirectory
+        self.scenario = Scenario.from(arguments: arguments)
     }
 
     func start(
@@ -251,24 +301,28 @@ final class CaptureBenchmarkRecorder {
         record(recordedDuration: duration, resources: resources, route: route, force: true)
         recordEvent("recordingStopped", route: route)
         let values = try recordingURL.resourceValues(forKeys: [.fileSizeKey])
+        let audio = AudioSummary(
+            fileName: recordingURL.lastPathComponent,
+            duration: duration,
+            fileSizeBytes: Int64(values.fileSize ?? 0)
+        )
+        let metrics = Self.metrics(for: samples, events: events, duration: duration)
         let report = Report(
-            schemaVersion: 4,
+            schemaVersion: 5,
             sessionID: sessionID,
             startedAt: startedAt,
             endedAt: .now,
+            scenario: scenario,
             environment: Self.runtimeEnvironment(),
             capture: capture,
-            audio: AudioSummary(
-                fileName: recordingURL.lastPathComponent,
-                duration: duration,
-                fileSizeBytes: Int64(values.fileSize ?? 0)
-            ),
+            audio: audio,
             initialRoute: events.first?.route ?? .unavailable,
             finalRoute: route,
             samples: samples,
             interruptions: interruptions,
             events: events,
-            metrics: Self.metrics(for: samples, events: events, duration: duration)
+            metrics: metrics,
+            assessment: Self.assessment(for: scenario, audio: audio, samples: samples, metrics: metrics)
         )
         let url = try persist(report)
         removeCheckpoint()
@@ -386,6 +440,40 @@ final class CaptureBenchmarkRecorder {
         )
     }
 
+    nonisolated static func assessment(
+        for scenario: Scenario,
+        audio: AudioSummary,
+        samples: [Sample],
+        metrics: Metrics
+    ) -> Assessment {
+        guard scenario != .adHoc else {
+            return Assessment(outcome: .captured, unmetCriteria: [])
+        }
+
+        var unmetCriteria: [String] = []
+        if audio.fileSizeBytes <= 0 { unmetCriteria.append("Nenhum áudio foi finalizado.") }
+        if samples.count < 2 { unmetCriteria.append("Faltam amostras de início e fim da captura.") }
+        if !samples.map(\.recordedDuration).isNondecreasing {
+            unmetCriteria.append("A duração da captura não foi monotônica.")
+        }
+        if let minimumDuration = scenario.minimumDuration,
+           audio.duration + 2 < minimumDuration {
+            unmetCriteria.append("A duração final ficou abaixo do cenário planejado.")
+        }
+        if scenario.requiresBackgroundRoundTrip,
+           (!metrics.enteredBackground || !metrics.returnedToForeground) {
+            unmetCriteria.append("O cenário exige entrada e retorno do segundo plano.")
+        }
+        if metrics.highestThermalState == "critical" {
+            unmetCriteria.append("O aparelho atingiu estado térmico crítico.")
+        }
+
+        return Assessment(
+            outcome: unmetCriteria.isEmpty ? .passed : .incomplete,
+            unmetCriteria: unmetCriteria
+        )
+    }
+
     @MainActor private static func runtimeEnvironment() -> RuntimeEnvironment {
         let bundle = Bundle.main
         return RuntimeEnvironment(
@@ -412,6 +500,12 @@ final class CaptureBenchmarkRecorder {
         return withUnsafePointer(to: &systemInfo.machine) { pointer in
             pointer.withMemoryRebound(to: CChar.self, capacity: 1) { String(cString: $0) }
         }
+    }
+}
+
+private extension Array where Element == TimeInterval {
+    nonisolated var isNondecreasing: Bool {
+        zip(self, dropFirst()).allSatisfy { $0 <= $1 }
     }
 }
 

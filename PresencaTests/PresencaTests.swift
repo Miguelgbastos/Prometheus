@@ -408,7 +408,7 @@ struct PresencaTests {
         decoder.dateDecodingStrategy = .iso8601
         let report = try decoder.decode(CaptureBenchmarkRecorder.Report.self, from: Data(contentsOf: reportURL))
 
-        #expect(report.schemaVersion == 4)
+        #expect(report.schemaVersion == 5)
         #expect(report.sessionID == sessionID)
         #expect(report.capture.format == "AAC in MPEG-4 (.m4a)")
         #expect(report.audio.fileName == "original.m4a")
@@ -423,6 +423,8 @@ struct PresencaTests {
         #expect(!report.environment.deviceModelIdentifier.isEmpty)
         #expect(report.metrics.interruptionCount == 1)
         #expect(report.metrics.peakResidentMemoryBytes >= report.metrics.averageResidentMemoryBytes)
+        #expect(report.scenario == .adHoc)
+        #expect(report.assessment.outcome == .captured)
         #expect(!FileManager.default.fileExists(atPath: checkpointURL.path))
     }
 
@@ -476,6 +478,45 @@ struct PresencaTests {
         #expect(metrics.returnedToForeground)
         #expect(metrics.interruptionCount == 1)
         #expect(metrics.routeChangeCount == 1)
+    }
+
+    @Test @MainActor func captureBenchmarkScenariosRequireTheEvidenceOfTheirPhysicalTest() {
+        #expect(CaptureBenchmarkRecorder.Scenario.from(arguments: ["-captureBenchmarkScenario", "2m"]) == .twoMinutes)
+        #expect(CaptureBenchmarkRecorder.Scenario.from(arguments: ["-captureBenchmarkScenario", "2h"]) == .twoHoursLocked)
+        #expect(CaptureBenchmarkRecorder.Scenario.from(arguments: []) == .adHoc)
+
+        let route = CaptureBenchmarkRecorder.AudioRoute.unavailable
+        let samples = [
+            CaptureBenchmarkRecorder.Sample(
+                capturedAt: .now,
+                recordedDuration: 0,
+                batteryLevel: 0.8,
+                thermalState: "nominal",
+                freeStorage: 100,
+                lowPowerModeEnabled: false,
+                processResidentMemoryBytes: 100,
+                processCPUPercent: 1,
+                audioRoute: route
+            ),
+            CaptureBenchmarkRecorder.Sample(
+                capturedAt: .now,
+                recordedDuration: 120,
+                batteryLevel: 0.79,
+                thermalState: "nominal",
+                freeStorage: 90,
+                lowPowerModeEnabled: false,
+                processResidentMemoryBytes: 120,
+                processCPUPercent: 2,
+                audioRoute: route
+            )
+        ]
+        let metrics = CaptureBenchmarkRecorder.metrics(for: samples, events: [], duration: 120)
+        let audio = CaptureBenchmarkRecorder.AudioSummary(fileName: "capture.m4a", duration: 120, fileSizeBytes: 1)
+
+        #expect(CaptureBenchmarkRecorder.assessment(for: .twoMinutes, audio: audio, samples: samples, metrics: metrics).outcome == .passed)
+        let lockedAssessment = CaptureBenchmarkRecorder.assessment(for: .twoHoursLocked, audio: audio, samples: samples, metrics: metrics)
+        #expect(lockedAssessment.outcome == .incomplete)
+        #expect(lockedAssessment.unmetCriteria.contains("O cenário exige entrada e retorno do segundo plano."))
     }
 
     @Test @MainActor func transcriptSegmentsPreserveEvidenceTiming() {

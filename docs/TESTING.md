@@ -27,6 +27,12 @@ memória residente, CPU e rota de entrada/saída; e calcula automaticamente
 consumo de bateria por hora, picos e médias de CPU/memória, maior estado
 térmico e eventos de segundo plano, interrupções e mudanças de rota.
 
+Para associar a evidência a um caso do Gate A, acrescente
+`-captureBenchmarkScenario` seguido de `2m`, `5m`, `10m` ou `2h`. O relatório
+marca automaticamente o cenário como concluído, incompleto ou apenas
+registrado (quando não houver cenário). O caso de duas horas também exige os
+eventos de entrada e retorno do segundo plano.
+
 Enquanto uma sessão de benchmark está em andamento, um checkpoint local
 `capture-in-progress-<id>.json` é atualizado junto das amostras. Em caso de
 encerramento inesperado, ele preserva a evidência do Gate A sem alterar ou
