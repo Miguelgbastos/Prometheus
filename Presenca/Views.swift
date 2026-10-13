@@ -335,6 +335,11 @@ struct MeetingDetailView: View {
                 }
                 if case .failed(let message) = processing.transcriptionState {
                     Text(message).font(.footnote).foregroundStyle(.red)
+                } else if let message = recording.processingJobs
+                    .filter({ $0.state == .failed })
+                    .compactMap(\.lastErrorMessage)
+                    .last {
+                    Text(message).font(.footnote).foregroundStyle(.red)
                 }
             }
             Section("Transcrição") {

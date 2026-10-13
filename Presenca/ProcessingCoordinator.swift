@@ -225,14 +225,26 @@ final class ProcessingCoordinator {
         })
             ?? ProcessingJob(recording: recording, profile: profile, shouldPreferMac: false)
         job.profileRaw = profile.rawValue
+        job.pipelineVersion = "2"
         job.stateRaw = JobState.processing.rawValue
         job.deferralReasonRaw = nil
         job.startedAt = .now
         job.completedAt = nil
+        job.lastErrorMessage = nil
         if job.modelContext == nil { modelContext.insert(job) }
         try? modelContext.save()
 
         do {
+            let checkpoint = job.transcriptionCheckpointData.flatMap {
+                try? JSONDecoder().decode(TranscriptionCheckpoint.self, from: $0)
+            }
+            if let checkpoint {
+                let completed = checkpoint.chunks.filter(\.isCompleted).count
+                transcriptionProgress = Double(completed) / Double(max(1, checkpoint.chunks.count))
+                if completed < checkpoint.chunks.count {
+                    transcriptionProgressLabel = "Retomando no trecho \(completed + 1) de \(checkpoint.chunks.count)"
+                }
+            }
             let draft = try await AppleSpeechTranscriptionProvider().transcribe(
                 audio: AudioAssetDescriptor(
                     url: recording.originalAudioURL,
@@ -240,11 +252,14 @@ final class ProcessingCoordinator {
                     format: recording.audioAsset?.format ?? "m4a"
                 ),
                 locale: locale,
+                checkpoint: checkpoint,
                 progress: { [weak self] value, label in
-                    Task { @MainActor [weak self] in
-                        self?.transcriptionProgress = value
-                        self?.transcriptionProgressLabel = label
-                    }
+                    self?.transcriptionProgress = value
+                    self?.transcriptionProgressLabel = label
+                },
+                checkpointUpdated: { checkpoint in
+                    job.transcriptionCheckpointData = try JSONEncoder().encode(checkpoint)
+                    try modelContext.save()
                 }
             )
 
@@ -272,6 +287,8 @@ final class ProcessingCoordinator {
             recording.detectedLanguageIdentifier = draft.languageIdentifier
             job.stateRaw = JobState.completed.rawValue
             job.completedAt = .now
+            job.transcriptionCheckpointData = nil
+            job.lastErrorMessage = nil
             persistInitialResult(
                 for: transcript,
                 in: recording,
@@ -283,11 +300,27 @@ final class ProcessingCoordinator {
             transcriptionState = .completed
             transcriptionProgress = 1
             transcriptionProgressLabel = "Transcrição concluída"
+        } catch is CancellationError {
+            job.stateRaw = JobState.queued.rawValue
+            job.completedAt = nil
+            try? modelContext.save()
+            transcriptionState = .idle
+            transcriptionProgress = 0
+            transcriptionProgressLabel = "Processamento pausado; o progresso foi salvo"
         } catch {
+            let message = TranscriptionErrorMapper.userMessage(for: error)
             job.stateRaw = JobState.failed.rawValue
             job.completedAt = .now
+            job.lastErrorMessage = message
+            if let transcriptionError = error as? TranscriptionError,
+               case .insufficientContent = transcriptionError {
+                // Reutilizar um checkpoint completo reproduziria para sempre o
+                // mesmo resultado insuficiente. Uma tentativa manual deve
+                // reconhecer os trechos novamente, preservando sempre o áudio.
+                job.transcriptionCheckpointData = nil
+            }
             try? modelContext.save()
-            transcriptionState = .failed(error.localizedDescription)
+            transcriptionState = .failed(message)
             transcriptionProgress = 0
             transcriptionProgressLabel = ""
         }

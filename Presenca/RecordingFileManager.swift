@@ -106,15 +106,14 @@ enum RecordingFileManager {
         return duration.isFinite && duration > 0 ? duration : nil
     }
 
-    /// Repara metadados das versões que registraram duração zero, ou uma
-    /// duração materialmente menor que o arquivo original. É seguro reexecutar
-    /// e só atualiza metadados locais, sem tocar no áudio.
+    /// Repara metadados das versões cuja duração diverge do arquivo original.
+    /// É seguro reexecutar e só atualiza metadados locais, sem tocar no áudio.
     @discardableResult
     static func reconcileDuration(for recording: Recording, in modelContext: ModelContext) -> Bool {
         guard let measured = duration(of: resolvedURL(for: recording.originalAudioPath)) else {
             return false
         }
-        let needsRepair = recording.duration <= 0.1 || measured - recording.duration > 1
+        let needsRepair = recording.duration <= 0.1 || abs(measured - recording.duration) > 1
         guard needsRepair else { return false }
 
         recording.duration = measured

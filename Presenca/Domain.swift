@@ -270,6 +270,10 @@ final class ProcessingJob {
     var deferralReasonRaw: String?
     var startedAt: Date?
     var completedAt: Date?
+    /// Checkpoint Codable dos trechos concluídos. É opcional para migrar sem
+    /// invalidar jobs criados por versões anteriores do app.
+    var transcriptionCheckpointData: Data?
+    var lastErrorMessage: String?
     var recording: Recording?
     @Relationship(deleteRule: .cascade, inverse: \ProcessingResult.job) var results: [ProcessingResult]
 
@@ -289,6 +293,8 @@ final class ProcessingJob {
         self.deferralReasonRaw = nil
         self.startedAt = nil
         self.completedAt = nil
+        self.transcriptionCheckpointData = nil
+        self.lastErrorMessage = nil
         self.recording = recording
         self.results = []
     }

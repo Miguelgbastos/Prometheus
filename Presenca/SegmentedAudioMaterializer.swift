@@ -101,3 +101,111 @@ nonisolated enum SegmentedAudioMaterializer {
         return root.appendingPathComponent("input-\(UUID().uuidString).caf")
     }
 }
+
+/// Extrai somente a janela pedida pelo reconhecedor. Diferentemente de
+/// `prepare`, nunca concatena uma reunião inteira: no máximo um trecho curto
+/// descartável existe no cache, inclusive para capturas antigas em M4A.
+actor SegmentedAudioChunkMaterializer: AudioChunkMaterializing {
+    func materialize(
+        audio: AudioAssetDescriptor,
+        chunk: TranscriptionChunk
+    ) async throws -> MaterializedAudioChunk {
+        let sourceURLs = try sourceURLs(for: audio.url)
+        guard let firstURL = sourceURLs.first else {
+            throw SegmentedAudioMaterializer.Error.noSegments
+        }
+
+        let firstFile = try AVAudioFile(forReading: firstURL)
+        let format = firstFile.processingFormat
+        let sampleRate = format.sampleRate
+        guard sampleRate > 0 else { throw TranscriptionError.unreadableAudio }
+
+        let outputURL = try makeOutputURL(index: chunk.index)
+        do {
+            let output = try AVAudioFile(
+                forWriting: outputURL,
+                settings: format.settings,
+                commonFormat: format.commonFormat,
+                interleaved: format.isInterleaved
+            )
+            let requestedStart = Int64((chunk.audioStart * sampleRate).rounded(.down))
+            let requestedEnd = Int64((chunk.end * sampleRate).rounded(.up))
+            var globalStart: Int64 = 0
+            var writtenFrames: Int64 = 0
+
+            for sourceURL in sourceURLs {
+                let source = try AVAudioFile(forReading: sourceURL)
+                let sourceFormat = source.processingFormat
+                guard abs(sourceFormat.sampleRate - sampleRate) < 0.001,
+                      sourceFormat.channelCount == format.channelCount,
+                      sourceFormat.commonFormat == format.commonFormat,
+                      sourceFormat.isInterleaved == format.isInterleaved else {
+                    throw SegmentedAudioMaterializer.Error.incompatibleSegment(sourceURL.lastPathComponent)
+                }
+
+                let globalEnd = globalStart + source.length
+                let intersectionStart = max(globalStart, requestedStart)
+                let intersectionEnd = min(globalEnd, requestedEnd)
+                if intersectionStart < intersectionEnd {
+                    source.framePosition = intersectionStart - globalStart
+                    var remaining = intersectionEnd - intersectionStart
+                    while remaining > 0 {
+                        let frameCount = AVAudioFrameCount(min(Int64(8_192), remaining))
+                        guard let buffer = AVAudioPCMBuffer(
+                            pcmFormat: sourceFormat,
+                            frameCapacity: frameCount
+                        ) else {
+                            throw TranscriptionError.unreadableAudio
+                        }
+                        try source.read(into: buffer, frameCount: frameCount)
+                        guard buffer.frameLength > 0 else { break }
+                        try output.write(from: buffer)
+                        let read = Int64(buffer.frameLength)
+                        remaining -= read
+                        writtenFrames += read
+                    }
+                }
+                globalStart = globalEnd
+                if globalStart >= requestedEnd { break }
+            }
+
+            guard writtenFrames > 0 else { throw TranscriptionError.unreadableAudio }
+            return MaterializedAudioChunk(url: outputURL, shouldRemoveAfterUse: true)
+        } catch {
+            try? FileManager.default.removeItem(at: outputURL)
+            throw error
+        }
+    }
+
+    func remove(_ chunk: MaterializedAudioChunk) async {
+        guard chunk.shouldRemoveAfterUse else { return }
+        try? FileManager.default.removeItem(at: chunk.url)
+    }
+
+    private func sourceURLs(for url: URL) throws -> [URL] {
+        var isDirectory = ObjCBool(false)
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
+            throw SegmentedAudioMaterializer.Error.missingAudio
+        }
+        guard isDirectory.boolValue else { return [url] }
+
+        let manifestURL = url.appendingPathComponent("manifest.json")
+        guard let manifest = try? AtomicManifestWriter.read(from: manifestURL) else {
+            throw SegmentedAudioMaterializer.Error.missingManifest
+        }
+        let segments = manifest.finalizedSegments.sorted { $0.sequence < $1.sequence }
+        guard !segments.isEmpty else { throw SegmentedAudioMaterializer.Error.noSegments }
+        return segments.map { url.appendingPathComponent($0.fileName) }
+    }
+
+    private func makeOutputURL(index: Int) throws -> URL {
+        let root = try FileManager.default.url(
+            for: .cachesDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        ).appendingPathComponent("TranscriptionChunks", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        return root.appendingPathComponent("chunk-\(index)-\(UUID().uuidString).caf")
+    }
+}
