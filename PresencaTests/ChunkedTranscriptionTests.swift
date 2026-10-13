@@ -75,7 +75,7 @@ struct ChunkedTranscriptionTests {
         )
 
         let calls = await recognizer.calls
-        let sleepCount = await scheduler.sleepCount
+        let sleepCount = await scheduler.recordedSleepCount()
         #expect(output.text == "recuperado")
         #expect(calls == [0, 0])
         #expect(sleepCount == 1)
@@ -221,10 +221,26 @@ private actor FakeChunkMaterializer: AudioChunkMaterializing {
     func remove(_ chunk: MaterializedAudioChunk) async {}
 }
 
-private actor FakeRetryScheduler: TranscriptionRetryScheduling {
-    private(set) var sleepCount = 0
+nonisolated private struct FakeRetryScheduler: TranscriptionRetryScheduling {
+    private let recorder: RetrySleepRecorder
+
+    init(recorder: RetrySleepRecorder = RetrySleepRecorder()) {
+        self.recorder = recorder
+    }
 
     func sleep(for delay: Duration) async throws {
+        await recorder.recordSleep()
+    }
+
+    func recordedSleepCount() async -> Int {
+        await recorder.sleepCount
+    }
+}
+
+private actor RetrySleepRecorder {
+    private(set) var sleepCount = 0
+
+    func recordSleep() {
         sleepCount += 1
     }
 }
