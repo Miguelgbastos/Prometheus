@@ -75,7 +75,7 @@ struct ChunkedTranscriptionTests {
             checkpointUpdated: { checkpoint.store($0) }
         )
 
-        let calls = await recognizer.calls
+        let calls = await recognizer.recordedCalls()
         let sleepCount = await scheduler.recordedSleepCount()
         #expect(output.text == "recuperado")
         #expect(calls == [0, 0])
@@ -122,7 +122,7 @@ struct ChunkedTranscriptionTests {
             checkpointUpdated: { checkpoint.store($0) }
         )
 
-        let resumedCalls = await resumedRecognizer.calls
+        let resumedCalls = await resumedRecognizer.recordedCalls()
         #expect(resumedCalls == [1])
         #expect(output.text == "já salvo continuação")
     }
@@ -166,7 +166,7 @@ struct ChunkedTranscriptionTests {
 
         #expect(output.text.isEmpty)
         let calls = await recognizer.recordedCalls()
-        let measurements = await energyMeter.measurementCount
+        let measurements = await energyMeter.recordedMeasurementCount()
         #expect(calls.isEmpty)
         #expect(measurements == 1)
         #expect(checkpoint.updateCount == 1)
@@ -448,16 +448,16 @@ private enum FakeRecognitionOutcome: Sendable {
     case cancelled
 }
 
-private actor FakeChunkRecognizer: SpeechChunkRecognizing {
-    private var outcomes: [Int: [FakeRecognitionOutcome]]
-    private(set) var calls: [Int] = []
+nonisolated private struct FakeChunkRecognizer: SpeechChunkRecognizing {
+    private let initialOutcomes: [Int: [FakeRecognitionOutcome]]
     private let progressByChunk: [Int: TimeInterval]
+    private let state = FakeChunkRecognizerState()
 
     init(
         outcomes: [Int: [FakeRecognitionOutcome]],
         progressByChunk: [Int: TimeInterval] = [:]
     ) {
-        self.outcomes = outcomes
+        self.initialOutcomes = outcomes
         self.progressByChunk = progressByChunk
     }
 
@@ -468,15 +468,15 @@ private actor FakeChunkRecognizer: SpeechChunkRecognizing {
         progress: @escaping @MainActor @Sendable (TimeInterval) -> Void
     ) async throws -> RecognizedAudioChunk {
         let index = Int(audioURL.deletingPathExtension().lastPathComponent) ?? -1
-        calls.append(index)
         if let elapsed = progressByChunk[index] {
             await progress(elapsed)
         }
-        guard var queue = outcomes[index], !queue.isEmpty else {
+        guard let outcome = await state.take(
+            index: index,
+            initialOutcomes: initialOutcomes
+        ) else {
             throw NSError(domain: "FakeMissingOutcome", code: index)
         }
-        let outcome = queue.removeFirst()
-        outcomes[index] = queue
         switch outcome {
         case .success(let result):
             return result
@@ -487,12 +487,31 @@ private actor FakeChunkRecognizer: SpeechChunkRecognizing {
         }
     }
 
-    func recordedCalls() -> [Int] {
-        calls
+    func recordedCalls() async -> [Int] {
+        await state.calls
     }
 }
 
-private actor FakeChunkMaterializer: AudioChunkMaterializing {
+private actor FakeChunkRecognizerState {
+    private var outcomes: [Int: [FakeRecognitionOutcome]]?
+    private(set) var calls: [Int] = []
+
+    func take(
+        index: Int,
+        initialOutcomes: [Int: [FakeRecognitionOutcome]]
+    ) -> FakeRecognitionOutcome? {
+        if outcomes == nil {
+            outcomes = initialOutcomes
+        }
+        calls.append(index)
+        guard var queue = outcomes?[index], !queue.isEmpty else { return nil }
+        let outcome = queue.removeFirst()
+        outcomes?[index] = queue
+        return outcome
+    }
+}
+
+nonisolated private struct FakeChunkMaterializer: AudioChunkMaterializing {
     func materialize(audio: AudioAssetDescriptor, chunk: TranscriptionChunk) async throws -> MaterializedAudioChunk {
         MaterializedAudioChunk(
             url: URL(fileURLWithPath: "/tmp/\(chunk.index).caf"),
@@ -503,17 +522,29 @@ private actor FakeChunkMaterializer: AudioChunkMaterializing {
     func remove(_ chunk: MaterializedAudioChunk) async {}
 }
 
-private actor FakeEnergyMeter: AudioEnergyMeasuring {
+nonisolated private struct FakeEnergyMeter: AudioEnergyMeasuring {
     let isSilent: Bool
-    private(set) var measurementCount = 0
+    private let state = FakeEnergyMeterState()
 
     init(isSilent: Bool) {
         self.isSilent = isSilent
     }
 
     func isSilent(audioURL: URL) async throws -> Bool {
-        measurementCount += 1
+        await state.recordMeasurement()
         return isSilent
+    }
+
+    func recordedMeasurementCount() async -> Int {
+        await state.measurementCount
+    }
+}
+
+private actor FakeEnergyMeterState {
+    private(set) var measurementCount = 0
+
+    func recordMeasurement() {
+        measurementCount += 1
     }
 }
 
