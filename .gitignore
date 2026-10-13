@@ -1,0 +1,13 @@
+# macOS
+.DS_Store
+
+# Xcode user-specific state and derived build products
+xcuserdata/
+DerivedData/
+*.xcuserstate
+
+# Local diagnostic and app runtime artifacts
+CaptureBenchmarks/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

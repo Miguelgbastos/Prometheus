@@ -1,0 +1,677 @@
+//
+//  PresencaTests.swift
+//  PresencaTests
+//
+//  Created by Miguel Bastos on 05/10/26.
+//
+
+import Foundation
+import AVFAudio
+import Speech
+import SwiftData
+import Testing
+@testable import Presenca
+
+struct PresencaTests {
+
+    @Test func macFallbackStartsThirtyMinutesLater() {
+        let reference = Date(timeIntervalSince1970: 1_000)
+        #expect(RecordingPolicy.fallbackDate(from: reference) == reference.addingTimeInterval(30 * 60))
+    }
+
+    @Test func processingProfilesKeepTheirStoredValues() {
+        #expect(ProcessingProfile(rawValue: "efficient") == .efficient)
+        #expect(ProcessingProfile(rawValue: "balanced") == .balanced)
+        #expect(ProcessingProfile(rawValue: "quality") == .quality)
+    }
+
+    @Test func durationFormattingSupportsLongMeetings() {
+        #expect(timeString(65) == "01:05")
+        #expect(timeString(3_661) == "1:01:01")
+    }
+
+    @Test func playbackTimelineClampsSeekingAndReportsRemainingTime() {
+        #expect(PlaybackTimeline.clampedPosition(-10, duration: 90) == 0)
+        #expect(PlaybackTimeline.clampedPosition(45, duration: 90) == 45)
+        #expect(PlaybackTimeline.clampedPosition(120, duration: 90) == 90)
+        #expect(PlaybackTimeline.remaining(position: 45, duration: 90) == 45)
+        #expect(PlaybackTimeline.remaining(position: 120, duration: 90) == 0)
+    }
+
+    @Test func legacyAbsoluteAudioPathsResolveInsideTheCurrentApplicationSupportDirectory() {
+        let legacyPath = "/var/mobile/Containers/Data/Application/OLD-ID/Library/Application Support/OriginalAudio/reuniao.m4a"
+        let resolved = RecordingFileManager.resolvedURL(for: legacyPath)
+
+        #expect(resolved.path.hasSuffix("Application Support/OriginalAudio/reuniao.m4a"))
+        #expect(RecordingFileManager.persistentPath(for: resolved) == "OriginalAudio/reuniao.m4a")
+    }
+
+    @Test func analysisEvidenceRejectsTimestampsOutsideTheAudio() {
+        #expect(MeetingAnalysisEvidencePolicy.validTimestamp(42, audioDuration: 60) == 42)
+        #expect(MeetingAnalysisEvidencePolicy.validTimestamp(-1, audioDuration: 60) == nil)
+        #expect(MeetingAnalysisEvidencePolicy.validTimestamp(1_165_440_600, audioDuration: 60) == nil)
+    }
+
+    @Test func transcriptPresentationGroupsRecognitionFragmentsIntoReadableParagraphs() {
+        let evidence = [
+            TranscriptEvidence(startTime: 1, endTime: 1.2, text: "Oi"),
+            TranscriptEvidence(startTime: 1.3, endTime: 1.5, text: "então"),
+            TranscriptEvidence(startTime: 1.6, endTime: 1.8, text: "vamos"),
+            TranscriptEvidence(startTime: 1.9, endTime: 2.1, text: "começar."),
+            TranscriptEvidence(startTime: 7, endTime: 7.2, text: "Próximo"),
+            TranscriptEvidence(startTime: 7.3, endTime: 7.5, text: "ponto")
+        ]
+
+        let paragraphs = TranscriptPresentation.paragraphs(from: evidence, start: 0)
+
+        #expect(paragraphs.count == 2)
+        #expect(paragraphs[0].text == "Oi então vamos começar.")
+        #expect(paragraphs[0].startTime == 1)
+        #expect(paragraphs[1].text == "Próximo ponto")
+    }
+
+    @Test func transcriptPresentationKeepsFourHoursInFiniteFiveMinuteWindows() {
+        let duration: TimeInterval = 4 * 60 * 60
+        #expect(TranscriptPresentation.windowCount(totalDuration: duration) == 48)
+        #expect(
+            TranscriptPresentation.normalizedWindowStart(14_390, totalDuration: duration)
+                == 14_100
+        )
+    }
+
+    @Test func shortTranscriptsStayInOneWindow() {
+        #expect(TranscriptPresentation.windowCount(totalDuration: 14) == 1)
+        #expect(TranscriptPresentation.normalizedWindowStart(12, totalDuration: 14) == 0)
+    }
+
+    @Test func resultKindsPreserveInitialAndRefinedHistory() {
+        #expect(ResultKind.initial.rawValue == "initial")
+        #expect(ResultKind.refined.rawValue == "refined")
+    }
+
+    @Test func markdownExportKeepsEvidenceAndDoesNotRequireNetwork() {
+        let snapshot = MeetingExportSnapshot(
+            recordingID: UUID(),
+            title: "Reunião de produto",
+            createdAt: Date(timeIntervalSince1970: 1_000),
+            duration: 65,
+            originalAudioURL: URL(fileURLWithPath: "/tmp/original.m4a"),
+            transcriptLanguageIdentifier: "pt-BR",
+            transcript: "Vamos lançar em novembro.",
+            transcriptSegments: [
+                .init(startTime: 42, endTime: 47, text: "Vamos lançar em novembro.", speaker: "Miguel")
+            ],
+            notes: "Validar cronograma.",
+            summary: "A equipe decidiu lançar em novembro.",
+            analysisItems: [
+                .init(kind: "Decisões", text: "Lançar em novembro.", sourceTimestamp: 42, assignee: nil, dueDate: nil)
+            ]
+        )
+
+        let markdown = MeetingExportBuilder.markdown(for: snapshot)
+
+        #expect(markdown.contains("## Resumo"))
+        #expect(markdown.contains("[00:42] Miguel: Vamos lançar em novembro."))
+        #expect(markdown.contains("**Decisões** (00:42): Lançar em novembro."))
+        #expect(markdown.contains("## Notas"))
+    }
+
+    @Test func audioExportCopiesTheOriginalWithoutChangingIt() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let original = directory.appendingPathComponent("original.m4a")
+        let originalData = Data("original local audio".utf8)
+        try originalData.write(to: original)
+        let snapshot = MeetingExportSnapshot(
+            recordingID: UUID(),
+            title: "Cópia segura",
+            createdAt: .now,
+            duration: 1,
+            originalAudioURL: original,
+            transcriptLanguageIdentifier: nil,
+            transcript: nil,
+            transcriptSegments: [],
+            notes: "",
+            summary: nil,
+            analysisItems: []
+        )
+
+        let export = try await MeetingExportBuilder().export(snapshot, as: .originalAudio)
+        defer { try? FileManager.default.removeItem(at: export.deletingLastPathComponent()) }
+
+        #expect(try Data(contentsOf: original) == originalData)
+        #expect(try Data(contentsOf: export) == originalData)
+        #expect(export.pathExtension == "m4a")
+    }
+
+    @Test @MainActor func completedTranscriptIsPreservedAsAnInitialProcessingResult() throws {
+        let container = try ModelContainer(
+            for: Recording.self,
+            AudioAsset.self,
+            Transcript.self,
+            TranscriptSegment.self,
+            Speaker.self,
+            MeetingAnalysis.self,
+            AnalysisItem.self,
+            ProcessingJob.self,
+            ProcessingResult.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        let context = ModelContext(container)
+        let recording = Recording(
+            title: "Reunião de teste",
+            duration: 12,
+            originalAudioPath: "/tmp/original.m4a"
+        )
+        let transcript = Transcript(
+            languageIdentifier: "pt-BR",
+            engine: "Apple Speech on-device",
+            engineVersion: "iOS 27",
+            text: "Decisão registrada"
+        )
+        transcript.recording = recording
+        recording.transcripts.append(transcript)
+        context.insert(recording)
+        context.insert(transcript)
+
+        let coordinator = ProcessingCoordinator()
+        coordinator.restoreInitialResultIfNeeded(for: recording, in: context)
+
+        #expect(recording.processingJobs.count == 1)
+        #expect(recording.processingJobs[0].state == .completed)
+        #expect(recording.processingJobs[0].results.count == 1)
+        #expect(recording.processingJobs[0].results[0].kind == .initial)
+        #expect(recording.processingJobs[0].results[0].transcript == "Decisão registrada")
+        #expect(recording.processingJobs[0].results[0].sourceTranscriptID == transcript.id)
+        #expect(recording.activeResultID == recording.processingJobs[0].results[0].id)
+    }
+
+    @Test @MainActor func incompleteProcessingCanBeResetWithoutChangingTheOriginalRecording() throws {
+        let container = try ModelContainer(
+            for: Recording.self,
+            AudioAsset.self,
+            Transcript.self,
+            TranscriptSegment.self,
+            Speaker.self,
+            MeetingAnalysis.self,
+            AnalysisItem.self,
+            ProcessingJob.self,
+            ProcessingResult.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        let context = ModelContext(container)
+        let originalPath = "OriginalAudio/meeting.m4a"
+        let recording = Recording(title: "Reunião", duration: 21 * 60, originalAudioPath: originalPath)
+        let transcript = Transcript(languageIdentifier: "pt-BR", engine: "Apple Speech", engineVersion: "1", text: "Foi")
+        let segment = TranscriptSegment(startTime: 0, endTime: 1, text: "Foi")
+        let job = ProcessingJob(recording: recording, profile: .quality, shouldPreferMac: false)
+        let result = ProcessingResult(kind: .initial, transcript: transcript.text, profile: .quality)
+        let analysis = MeetingAnalysis(summary: "Resultado antigo", sourceTranscriptID: transcript.id)
+
+        transcript.segments.append(segment)
+        transcript.recording = recording
+        recording.transcripts.append(transcript)
+        result.sourceTranscriptID = transcript.id
+        result.job = job
+        job.results.append(result)
+        recording.processingJobs.append(job)
+        analysis.recording = recording
+        recording.analyses.append(analysis)
+        recording.activeResultID = result.id
+        recording.detectedLanguageIdentifier = "pt-BR"
+        context.insert(recording)
+        context.insert(transcript)
+        context.insert(segment)
+        context.insert(job)
+        context.insert(result)
+        context.insert(analysis)
+        try context.save()
+
+        let coordinator = ProcessingCoordinator()
+        #expect(coordinator.discardIncompleteDerivedData(for: recording, in: context))
+        #expect(recording.originalAudioPath == originalPath)
+        #expect(recording.processingJobs.isEmpty)
+        #expect(recording.transcripts.isEmpty)
+        #expect(recording.analyses.isEmpty)
+        #expect(recording.activeResultID == nil)
+        #expect(recording.detectedLanguageIdentifier == nil)
+    }
+
+    @Test @MainActor func participantLabelsStayLocalToTheMeetingAndCanBeAppliedToEvidence() throws {
+        let container = try ModelContainer(
+            for: Recording.self,
+            AudioAsset.self,
+            Transcript.self,
+            TranscriptSegment.self,
+            Speaker.self,
+            MeetingAnalysis.self,
+            AnalysisItem.self,
+            ProcessingJob.self,
+            ProcessingResult.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        let context = ModelContext(container)
+        let recording = Recording(title: "Conversa", duration: 10, originalAudioPath: "/tmp/audio.m4a")
+        let transcript = Transcript(languageIdentifier: "pt-BR", engine: "Apple", engineVersion: "1", text: "Olá")
+        let segment = TranscriptSegment(startTime: 2, endTime: 3, text: "Olá")
+        let speaker = Speaker(displayName: "Miguel", localLabel: "Participante 1")
+        transcript.segments.append(segment)
+        transcript.recording = recording
+        speaker.recording = recording
+        recording.transcripts.append(transcript)
+        recording.speakers.append(speaker)
+        context.insert(recording)
+        context.insert(transcript)
+        context.insert(segment)
+        context.insert(speaker)
+
+        segment.speakerID = speaker.id
+        try context.save()
+
+        #expect(recording.speakers.first?.displayName == "Miguel")
+        #expect(transcript.segments.first?.speakerID == speaker.id)
+    }
+
+    @Test func processingScheduleKeepsManualAsAnExplicitChoice() {
+        #expect(ProcessingSchedule(rawValue: "manual") == .manual)
+    }
+
+    @Test @MainActor func automaticProcessingDefersForBatteryAndChargingPolicies() {
+        let lowBattery = ProcessingResourceSnapshot(
+            batteryLevel: 0.12,
+            isOnExternalPower: false,
+            isOnWiFi: true,
+            lowPowerModeEnabled: false,
+            thermalState: .nominal
+        )
+        let automatic = ProcessingPolicyConfiguration(schedule: .automatic, deferBelowTwentyPercent: true)
+        #expect(ProcessingPolicyEngine.automaticReadiness(configuration: automatic, resources: lowBattery) == .deferred(.lowBattery))
+
+        let notCharging = ProcessingResourceSnapshot(
+            batteryLevel: 0.85,
+            isOnExternalPower: false,
+            isOnWiFi: true,
+            lowPowerModeEnabled: false,
+            thermalState: .nominal
+        )
+        let chargingOnly = ProcessingPolicyConfiguration(schedule: .whenCharging, deferBelowTwentyPercent: false)
+        #expect(ProcessingPolicyEngine.automaticReadiness(configuration: chargingOnly, resources: notCharging) == .deferred(.externalPowerRequired))
+    }
+
+    @Test @MainActor func processNowStillRespectsSystemSafety() {
+        let resources = ProcessingResourceSnapshot(
+            batteryLevel: 0.08,
+            isOnExternalPower: false,
+            isOnWiFi: false,
+            lowPowerModeEnabled: true,
+            thermalState: .nominal
+        )
+        #expect(ProcessingPolicyEngine.manualReadiness(resources: resources) == .deferred(.lowPowerMode))
+    }
+
+    @Test func recordingStoragePolicyKeepsSafetyMargin() {
+        #expect(!RecordingStoragePolicy.canStart(availableBytes: RecordingStoragePolicy.minimumAvailableBytes - 1))
+        #expect(RecordingStoragePolicy.canStart(availableBytes: RecordingStoragePolicy.minimumAvailableBytes))
+    }
+
+    @Test func longAudioRejectsTriviallyShortTranscription() {
+        #expect(!TranscriptionQualityPolicy.isUsable(
+            text: "Oi",
+            segmentCount: 1,
+            audioDuration: 21 * 60
+        ))
+        #expect(TranscriptionQualityPolicy.isUsable(
+            text: "Olá, vamos começar a revisar os próximos passos da reunião.",
+            segmentCount: 2,
+            audioDuration: 21 * 60
+        ))
+        #expect(TranscriptionQualityPolicy.isUsable(
+            text: "Oi",
+            segmentCount: 1,
+            audioDuration: 10
+        ))
+    }
+
+    @Test func transcriptionTimeoutIsBoundedAndScalesWithAudioDuration() {
+        #expect(TranscriptionTimeoutPolicy.timeout(forAudioDuration: 10) == 5 * 60)
+        #expect(TranscriptionTimeoutPolicy.timeout(forAudioDuration: 10 * 60) == 15 * 60)
+        #expect(TranscriptionTimeoutPolicy.timeout(forAudioDuration: 2 * 60 * 60) == 20 * 60)
+        #expect(TranscriptionTimeoutPolicy.timeout(forAudioDuration: .nan) == 5 * 60)
+    }
+
+    @Test @MainActor func audioFileDurationComesFromTheClosedFile() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent("duration-test.caf")
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 1_000, channels: 1))
+        let file = try AVAudioFile(
+            forWriting: url,
+            settings: format.settings,
+            commonFormat: .pcmFormatFloat32,
+            interleaved: false
+        )
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1_500))
+        buffer.frameLength = 1_500
+        try file.write(from: buffer)
+
+        let expected = Double(buffer.frameLength) / file.processingFormat.sampleRate
+        let measured = try #require(RecordingFileManager.duration(of: url))
+        #expect(abs(measured - expected) < 0.001)
+    }
+
+    @Test @MainActor func captureBenchmarkDocumentsTheActualM4APath() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let audioURL = directory.appendingPathComponent("original.m4a")
+        let audioData = Data("local test audio".utf8)
+        try audioData.write(to: audioURL)
+
+        let sessionID = UUID()
+        let initialRoute = CaptureBenchmarkRecorder.AudioRoute(
+            input: .init(name: "Microfone do iPhone", type: "Built-In Microphone"),
+            outputs: [.init(name: "iPhone", type: "Built-In Speaker")]
+        )
+        let benchmark = CaptureBenchmarkRecorder(
+            enabled: true,
+            outputDirectory: directory.appendingPathComponent("reports", isDirectory: true)
+        )
+        let resources = ResourceMonitor()
+        benchmark.start(
+            sessionID: sessionID,
+            capture: .init(
+                format: "AAC in MPEG-4 (.m4a)",
+                sampleRate: 44_100,
+                channelCount: 1,
+                bitRate: 64_000
+            ),
+            resources: resources,
+            route: initialRoute
+        )
+        benchmark.recordInterruption("Teste de rota", route: initialRoute)
+
+        let reportURL = try benchmark.finish(
+            recordingURL: audioURL,
+            duration: 12.5,
+            resources: resources,
+            route: initialRoute
+        )
+        #expect(reportURL != nil)
+        guard let reportURL else { return }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let report = try decoder.decode(CaptureBenchmarkRecorder.Report.self, from: Data(contentsOf: reportURL))
+
+        #expect(report.schemaVersion == 4)
+        #expect(report.sessionID == sessionID)
+        #expect(report.capture.format == "AAC in MPEG-4 (.m4a)")
+        #expect(report.audio.fileName == "original.m4a")
+        #expect(report.audio.duration == 12.5)
+        #expect(report.audio.fileSizeBytes == Int64(audioData.count))
+        #expect(report.interruptions.count == 1)
+        #expect(report.samples.count >= 2)
+        #expect(report.initialRoute == initialRoute)
+        #expect(report.finalRoute == initialRoute)
+        #expect(report.samples.allSatisfy { $0.audioRoute == initialRoute })
+        #expect(report.events.map(\.name) == ["recordingStarted", "interruption: Teste de rota", "recordingStopped"])
+        #expect(!report.environment.deviceModelIdentifier.isEmpty)
+        #expect(report.metrics.interruptionCount == 1)
+        #expect(report.metrics.peakResidentMemoryBytes >= report.metrics.averageResidentMemoryBytes)
+    }
+
+    @Test @MainActor func captureBenchmarkMetricsSummarizeBatteryThermalAndBackgroundEvidence() {
+        let route = CaptureBenchmarkRecorder.AudioRoute.unavailable
+        let samples = [
+            CaptureBenchmarkRecorder.Sample(
+                capturedAt: Date(timeIntervalSince1970: 1_000),
+                recordedDuration: 0,
+                batteryLevel: 0.8,
+                isOnExternalPower: false,
+                thermalState: "nominal",
+                freeStorage: 100,
+                lowPowerModeEnabled: false,
+                isOnWiFi: true,
+                processResidentMemoryBytes: 100,
+                processCPUPercent: 12,
+                audioRoute: route
+            ),
+            CaptureBenchmarkRecorder.Sample(
+                capturedAt: Date(timeIntervalSince1970: 4_600),
+                recordedDuration: 3_600,
+                batteryLevel: 0.65,
+                isOnExternalPower: false,
+                thermalState: "fair",
+                freeStorage: 90,
+                lowPowerModeEnabled: false,
+                isOnWiFi: true,
+                processResidentMemoryBytes: 180,
+                processCPUPercent: 28,
+                audioRoute: route
+            )
+        ]
+        let events = [
+            CaptureBenchmarkRecorder.Event(occurredAt: .now, name: "enteredBackground", route: route),
+            CaptureBenchmarkRecorder.Event(occurredAt: .now, name: "returnedToForeground", route: route),
+            CaptureBenchmarkRecorder.Event(occurredAt: .now, name: "interruption: Rota de entrada removida", route: route)
+        ]
+
+        let metrics = CaptureBenchmarkRecorder.metrics(for: samples, events: events, duration: 3_600)
+
+        #expect(metrics.batteryStart == 0.8)
+        #expect(metrics.batteryEnd == 0.65)
+        #expect(abs((metrics.batteryDeltaPerHour ?? 0) - 0.15) < 0.0001)
+        #expect(metrics.highestThermalState == "fair")
+        #expect(metrics.averageProcessCPUPercent == 20)
+        #expect(metrics.peakProcessCPUPercent == 28)
+        #expect(metrics.averageResidentMemoryBytes == 140)
+        #expect(metrics.peakResidentMemoryBytes == 180)
+        #expect(metrics.enteredBackground)
+        #expect(metrics.returnedToForeground)
+        #expect(metrics.interruptionCount == 1)
+        #expect(metrics.routeChangeCount == 1)
+    }
+
+    @Test @MainActor func transcriptSegmentsPreserveEvidenceTiming() {
+        let segment = TranscriptSegmentDraft(startTime: 42.5, endTime: 47, text: "Decisão registrada", speakerID: nil, confidence: nil)
+        #expect(segment.startTime == 42.5)
+        #expect(segment.endTime == 47)
+    }
+
+    @Test @MainActor func unavailableSpeechCapabilityFailsWithoutReadingOrSendingAudio() async {
+        guard !SpeechTranscriber.isAvailable else { return }
+        let provider = AppleSpeechTranscriptionProvider()
+        let descriptor = AudioAssetDescriptor(url: URL(fileURLWithPath: "/tmp/nonexistent.m4a"), duration: 0, format: "m4a")
+
+        await #expect(throws: TranscriptionError.self) {
+            try await provider.transcribe(audio: descriptor, locale: Locale(identifier: "pt-BR"))
+        }
+    }
+
+    @Test @MainActor func timelineIsContinuousAcrossSegmentBoundaries() throws {
+        let first = try AudioSegment(sequence: 1, fileName: "segment-00001.caf", firstSample: 0, lastSample: 999)
+        let second = try AudioSegment(sequence: 2, fileName: "segment-00002.caf", firstSample: 1_000, lastSample: 1_749)
+        let timeline = try AudioTimeline(sampleRate: 1_000, segments: [first, second])
+
+        #expect(timeline.globalSampleCount == 1_750)
+        #expect(timeline.duration == 1.75)
+    }
+
+    @Test @MainActor func timelineRejectsGapBetweenFinalizedSegments() throws {
+        let first = try AudioSegment(sequence: 1, fileName: "segment-00001.caf", firstSample: 0, lastSample: 999)
+        let gapped = try AudioSegment(sequence: 2, fileName: "segment-00002.caf", firstSample: 1_001, lastSample: 1_500)
+
+        #expect(throws: TimelineGapError.self) {
+            _ = try AudioTimeline(sampleRate: 1_000, segments: [first, gapped])
+        }
+    }
+
+    @Test @MainActor func atomicManifestReplacementKeepsNewestTimeline() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let destination = directory.appendingPathComponent("manifest.json")
+        let first = try AudioSegment(sequence: 1, fileName: "segment-00001.caf", firstSample: 0, lastSample: 99)
+        let second = try AudioSegment(sequence: 2, fileName: "segment-00002.caf", firstSample: 100, lastSample: 199)
+
+        try AtomicManifestWriter.write(CaptureManifest(sessionID: UUID(), sampleRate: 100, finalizedSegments: [first]), to: destination)
+        try AtomicManifestWriter.write(CaptureManifest(sessionID: UUID(), sampleRate: 100, finalizedSegments: [first, second]), to: destination)
+
+        #expect(try AtomicManifestWriter.read(from: destination).finalizedSegments == [first, second])
+        #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("manifest.tmp").path))
+    }
+
+    @Test @MainActor func segmentWriterRollsOverBetweenBuffersWithoutTimelineGap() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        let format = AVAudioFormat(standardFormatWithSampleRate: 1_000, channels: 1)!
+        let writer = SegmentWriter(
+            directory: directory,
+            format: format,
+            configuration: RecordingConfiguration(segmentDuration: .seconds(1)),
+            sessionID: UUID()
+        )
+
+        for _ in 0..<3 {
+            let mutableBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 600)!
+            mutableBuffer.frameLength = 600
+            _ = try writer.append(AVReadOnlyAudioPCMBuffer(copying: mutableBuffer))
+        }
+
+        let finalized = try writer.finish()
+        let manifest = try writer.manifest()
+
+        #expect(finalized.count == 3)
+        #expect(manifest.finalizedSegments.map(\.firstSample) == [0, 600, 1_200])
+        #expect(manifest.finalizedSegments.map(\.lastSample) == [599, 1_199, 1_799])
+        #expect(manifest.finalizedSegments.allSatisfy {
+            FileManager.default.fileExists(atPath: directory.appendingPathComponent($0.fileName).path)
+        })
+    }
+
+    @Test @MainActor func recoveryScannerRebuildsTimelineWhenManifestIsMissing() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        let format = AVAudioFormat(standardFormatWithSampleRate: 1_000, channels: 1)!
+        let writer = SegmentWriter(
+            directory: directory,
+            format: format,
+            configuration: RecordingConfiguration(segmentDuration: .seconds(1)),
+            sessionID: UUID()
+        )
+        for _ in 0..<2 {
+            let mutableBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 600)!
+            mutableBuffer.frameLength = 600
+            _ = try writer.append(AVReadOnlyAudioPCMBuffer(copying: mutableBuffer))
+        }
+        _ = try writer.finish()
+
+        let result = try RecoveryScanner.scan(sessionDirectory: directory)
+
+        #expect(result.manifestNeedsRepair)
+        #expect(result.incompleteFiles.isEmpty)
+        #expect(result.timeline.globalSampleCount == 1_200)
+        #expect(result.validSegments.map(\.sequence) == [1, 2])
+        #expect(result.validSegments.map(\.firstSample) == [0, 600])
+    }
+
+    @Test @MainActor func recoveryScannerPromotesReadableTemporarySegment() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        let format = AVAudioFormat(standardFormatWithSampleRate: 1_000, channels: 1)!
+        let writer = SegmentWriter(directory: directory, format: format, sessionID: UUID())
+        let mutableBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 600)!
+        mutableBuffer.frameLength = 600
+        _ = try writer.append(AVReadOnlyAudioPCMBuffer(copying: mutableBuffer))
+        _ = try writer.finish()
+
+        let finalURL = RecordingFileManager.segmentURL(sequence: 1, in: directory)
+        let temporaryURL = RecordingFileManager.segmentTemporaryURL(sequence: 1, in: directory)
+        try FileManager.default.moveItem(at: finalURL, to: temporaryURL)
+
+        let result = try RecoveryScanner.scan(sessionDirectory: directory)
+
+        #expect(result.recoveredFiles == ["segment-00001.caf"])
+        #expect(result.incompleteFiles.isEmpty)
+        #expect(result.corruptFiles.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: finalURL.path))
+        #expect(!FileManager.default.fileExists(atPath: temporaryURL.path))
+    }
+
+    @Test @MainActor func recoveryScannerKeepsUnreadableTemporaryAudioAsCorruptEvidence() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        let format = AVAudioFormat(standardFormatWithSampleRate: 1_000, channels: 1)!
+        let writer = SegmentWriter(directory: directory, format: format, sessionID: UUID())
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 600)!
+        buffer.frameLength = 600
+        _ = try writer.append(AVReadOnlyAudioPCMBuffer(copying: buffer))
+        _ = try writer.finish()
+
+        let corruptTemporaryURL = RecordingFileManager.segmentTemporaryURL(sequence: 2, in: directory)
+        try Data("not a CAF".utf8).write(to: corruptTemporaryURL)
+
+        let result = try RecoveryScanner.scan(sessionDirectory: directory)
+
+        #expect(result.validSegments.map(\.sequence) == [1])
+        #expect(result.corruptFiles == ["segment-00002.caf.tmp"])
+        #expect(FileManager.default.fileExists(atPath: corruptTemporaryURL.path))
+    }
+
+    @Test @MainActor func interruptionCanSealAndResumeWithANewContinuousSegment() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        let format = AVAudioFormat(standardFormatWithSampleRate: 1_000, channels: 1)!
+        let writer = SegmentWriter(directory: directory, format: format, sessionID: UUID())
+        let firstBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 600)!
+        firstBuffer.frameLength = 600
+        _ = try writer.append(AVReadOnlyAudioPCMBuffer(copying: firstBuffer))
+        let sealed = try writer.finalizeActiveSegment()
+
+        let resumedBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 400)!
+        resumedBuffer.frameLength = 400
+        _ = try writer.append(AVReadOnlyAudioPCMBuffer(copying: resumedBuffer))
+        _ = try writer.finish()
+        let manifest = try writer.manifest()
+
+        #expect(sealed?.firstSample == 0)
+        #expect(sealed?.lastSample == 599)
+        #expect(manifest.finalizedSegments.map(\.firstSample) == [0, 600])
+        #expect(manifest.finalizedSegments.map(\.lastSample) == [599, 999])
+    }
+
+    @Test @MainActor func manifestKeepsInterruptionContextAlongsideTheTimeline() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let destination = directory.appendingPathComponent("manifest.json")
+        let segment = try AudioSegment(sequence: 1, fileName: "segment-00001.caf", firstSample: 0, lastSample: 99)
+        let interruption = AudioInterruption(
+            occurredAt: Date(timeIntervalSince1970: 1_000),
+            reason: "didBecomeInactive",
+            previousSegmentSequence: 1,
+            recoveryAttempted: true,
+            recovered: true
+        )
+
+        let manifest = CaptureManifest(
+            sessionID: UUID(),
+            sampleRate: 100,
+            finalizedSegments: [segment],
+            interruptions: [interruption]
+        )
+        try AtomicManifestWriter.write(manifest, to: destination)
+
+        #expect(try AtomicManifestWriter.read(from: destination).interruptions == [interruption])
+    }
+
+}

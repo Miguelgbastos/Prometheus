@@ -6,8 +6,47 @@
 	objectVersion = 90;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		000000000000000000000501 /* Presenca/PrometheusRecordingActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000500 /* Presenca/PrometheusRecordingActivityAttributes.swift */; };
+		000000000000000000000541 /* Presenca/StopRecordingLiveActivityIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000540 /* Presenca/StopRecordingLiveActivityIntent.swift */; };
+		000000000000000000000502 /* PrometheusLiveActivity.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 000000000000000000000510 /* PrometheusLiveActivity.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		000000000000000000000503 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 000000000000000000000000 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 000000000000000000000530;
+			remoteInfo = PrometheusLiveActivity;
+		};
+		48654E2130743A5300F85EA6 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 000000000000000000000000 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 000000000000000100000000;
+			remoteInfo = Presenca;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		000000000000000000000504 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			dstPath = "";
+			dstSubfolder = PlugIns;
+			files = (
+				000000000000000000000502 /* PrometheusLiveActivity.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
 		000000000000000000000120 /* Presenca.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Presenca.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		000000000000000000000500 /* Presenca/PrometheusRecordingActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/PrometheusRecordingActivityAttributes.swift; sourceTree = "<group>"; };
+		000000000000000000000540 /* Presenca/StopRecordingLiveActivityIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/StopRecordingLiveActivityIntent.swift; sourceTree = "<group>"; };
+		000000000000000000000510 /* PrometheusLiveActivity.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PrometheusLiveActivity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		48654E1D30743A5300F85EA6 /* PresencaTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PresencaTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -16,10 +55,30 @@
 			path = Presenca;
 			sourceTree = "<group>";
 		};
+		000000000000000000000520 /* PrometheusLiveActivity */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = PrometheusLiveActivity;
+			sourceTree = "<group>";
+		};
+		48654E1E30743A5300F85EA6 /* PresencaTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = PresencaTests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		000000000000000000000533 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			files = (
+			);
+		};
 		000000000000000130000000 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			files = (
+			);
+		};
+		48654E1A30743A5300F85EA6 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			files = (
 			);
@@ -31,6 +90,10 @@
 			isa = PBXGroup;
 			children = (
 				000000000000000000000010 /* Presenca */,
+				000000000000000000000520 /* PrometheusLiveActivity */,
+				48654E1E30743A5300F85EA6 /* PresencaTests */,
+				000000000000000000000500 /* Presenca/PrometheusRecordingActivityAttributes.swift */,
+				000000000000000000000540 /* Presenca/StopRecordingLiveActivityIntent.swift */,
 				000000000000000000000020 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -39,6 +102,8 @@
 			isa = PBXGroup;
 			children = (
 				000000000000000000000120 /* Presenca.app */,
+				000000000000000000000510 /* PrometheusLiveActivity.appex */,
+				48654E1D30743A5300F85EA6 /* PresencaTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -46,6 +111,24 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		000000000000000000000530 /* PrometheusLiveActivity */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 000000000000000000000531 /* Build configuration list for PBXNativeTarget "PrometheusLiveActivity" */;
+			buildPhases = (
+				000000000000000000000532 /* Sources */,
+				000000000000000000000533 /* Frameworks */,
+				000000000000000000000534 /* Resources */,
+			);
+			buildRules = (
+			);
+			fileSystemSynchronizedGroups = (
+				000000000000000000000520 /* PrometheusLiveActivity */,
+			);
+			name = PrometheusLiveActivity;
+			productName = PrometheusLiveActivity;
+			productReference = 000000000000000000000510 /* PrometheusLiveActivity.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		000000000000000100000000 /* Presenca */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 000000000000000110000000 /* Build configuration list for PBXNativeTarget "Presenca" */;
@@ -53,8 +136,12 @@
 				000000000000000120000000 /* Sources */,
 				000000000000000130000000 /* Frameworks */,
 				000000000000000140000000 /* Resources */,
+				000000000000000000000504 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
+			);
+			dependencies = (
+				000000000000000000000505 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				000000000000000000000010 /* Presenca */,
@@ -64,6 +151,27 @@
 			productReference = 000000000000000000000120 /* Presenca.app */;
 			productType = "com.apple.product-type.application";
 		};
+		48654E1C30743A5300F85EA6 /* PresencaTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 48654E2530743A5300F85EA6 /* Build configuration list for PBXNativeTarget "PresencaTests" */;
+			buildPhases = (
+				48654E1930743A5300F85EA6 /* Sources */,
+				48654E1A30743A5300F85EA6 /* Frameworks */,
+				48654E1B30743A5300F85EA6 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				48654E2230743A5300F85EA6 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				48654E1E30743A5300F85EA6 /* PresencaTests */,
+			);
+			name = PresencaTests;
+			productName = PresencaTests;
+			productReference = 48654E1D30743A5300F85EA6 /* PresencaTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -71,11 +179,18 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
-				LastSwiftUpdateCheck = 2630;
+				LastSwiftUpdateCheck = 2700;
 				LastUpgradeCheck = 2700;
 				TargetAttributes = {
+					000000000000000000000530 = {
+						CreatedOnToolsVersion = 27.0;
+					};
 					000000000000000100000000 = {
 						CreatedOnToolsVersion = 26.3;
+					};
+					48654E1C30743A5300F85EA6 = {
+						CreatedOnToolsVersion = 27.0;
+						TestTargetID = 000000000000000100000000;
 					};
 				};
 			};
@@ -94,12 +209,24 @@
 			projectRoot = "";
 			targets = (
 				000000000000000100000000 /* Presenca */,
+				000000000000000000000530 /* PrometheusLiveActivity */,
+				48654E1C30743A5300F85EA6 /* PresencaTests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		000000000000000000000534 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			files = (
+			);
+		};
 		000000000000000140000000 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			files = (
+			);
+		};
+		48654E1B30743A5300F85EA6 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			files = (
 			);
@@ -107,14 +234,81 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		000000000000000000000532 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+				000000000000000000000501 /* Presenca/PrometheusRecordingActivityAttributes.swift in Sources */,
+				000000000000000000000541 /* Presenca/StopRecordingLiveActivityIntent.swift in Sources */,
+			);
+		};
 		000000000000000120000000 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+			);
+		};
+		48654E1930743A5300F85EA6 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			files = (
 			);
 		};
 /* End PBXSourcesBuildPhase section */
 
+/* Begin PBXTargetDependency section */
+		000000000000000000000505 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 000000000000000000000530 /* PrometheusLiveActivity */;
+			targetProxy = 000000000000000000000503 /* PBXContainerItemProxy */;
+		};
+		48654E2230743A5300F85EA6 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 000000000000000100000000 /* Presenca */;
+			targetProxy = 48654E2130743A5300F85EA6 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
 /* Begin XCBuildConfiguration section */
+		000000000000000000000535 /* Debug configuration for PBXNativeTarget "PrometheusLiveActivity" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = NS65NRP625;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "PrometheusLiveActivity-Info.plist";
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.miguelbastos.presenca.mvp.PrometheusLiveActivity;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		000000000000000000000536 /* Release configuration for PBXNativeTarget "PrometheusLiveActivity" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = NS65NRP625;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "PrometheusLiveActivity-Info.plist";
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.miguelbastos.presenca.mvp.PrometheusLiveActivity;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 		000000000000000011000000 /* Debug configuration for PBXProject "Presenca" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -250,16 +444,21 @@
 		000000000000000111000000 /* Debug configuration for PBXNativeTarget "Presenca" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = NS65NRP625;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
-				GENERATE_INFOPLIST_FILE = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "O Presença usa o microfone para gravar suas reuniões localmente.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphonesimulator*]" = YES;
+				INFOPLIST_KEY_UIBackgroundModes = audio;
 				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
@@ -269,34 +468,39 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "devplaceholder.$(PROJECT_UNIQUE_VALUE:identifier).$(PRODUCT_NAME:rfc1034identifier)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.miguelbastos.presenca.mvp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
 				SDKROOT = auto;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx xros xrsimulator";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2,7";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
 		000000000000000112000000 /* Release configuration for PBXNativeTarget "Presenca" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = NS65NRP625;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
-				GENERATE_INFOPLIST_FILE = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "O Presença usa o microfone para gravar suas reuniões localmente.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphonesimulator*]" = YES;
+				INFOPLIST_KEY_UIBackgroundModes = audio;
 				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
@@ -306,24 +510,75 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "devplaceholder.$(PROJECT_UNIQUE_VALUE:identifier).$(PRODUCT_NAME:rfc1034identifier)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.miguelbastos.presenca.mvp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
 				SDKROOT = auto;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx xros xrsimulator";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2,7";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		48654E2330743A5300F85EA6 /* Debug configuration for PBXNativeTarget "PresencaTests" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.miguelbastos.PresencaTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Presenca.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Presenca";
+			};
+			name = Debug;
+		};
+		48654E2430743A5300F85EA6 /* Release configuration for PBXNativeTarget "PresencaTests" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.miguelbastos.PresencaTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Presenca.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Presenca";
+				VALIDATE_PRODUCT = YES;
 			};
 			name = Release;
 		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		000000000000000000000531 /* Build configuration list for PBXNativeTarget "PrometheusLiveActivity" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				000000000000000000000535 /* Debug configuration for PBXNativeTarget "PrometheusLiveActivity" */,
+				000000000000000000000536 /* Release configuration for PBXNativeTarget "PrometheusLiveActivity" */,
+			);
+			defaultConfigurationName = Release;
+		};
 		000000000000000010000000 /* Build configuration list for PBXProject "Presenca" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -337,6 +592,14 @@
 			buildConfigurations = (
 				000000000000000111000000 /* Debug configuration for PBXNativeTarget "Presenca" */,
 				000000000000000112000000 /* Release configuration for PBXNativeTarget "Presenca" */,
+			);
+			defaultConfigurationName = Release;
+		};
+		48654E2530743A5300F85EA6 /* Build configuration list for PBXNativeTarget "PresencaTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				48654E2330743A5300F85EA6 /* Debug configuration for PBXNativeTarget "PresencaTests" */,
+				48654E2430743A5300F85EA6 /* Release configuration for PBXNativeTarget "PresencaTests" */,
 			);
 			defaultConfigurationName = Release;
 		};

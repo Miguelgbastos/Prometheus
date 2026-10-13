@@ -1,0 +1,362 @@
+import Foundation
+import SwiftData
+
+enum ProcessingProfile: String, CaseIterable, Codable, Identifiable, Sendable {
+    case efficient
+    case balanced
+    case quality
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .efficient: "Eficiente"
+        case .balanced: "Equilibrado"
+        case .quality: "Qualidade"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .efficient: "Menor consumo e resposta rápida"
+        case .balanced: "Equilíbrio para o uso diário"
+        case .quality: "Prioriza precisão e refinamento"
+        }
+    }
+}
+
+enum ProcessingPreference: String, CaseIterable, Codable, Identifiable {
+    case iPhoneFirst
+    case preferMac
+
+    var id: String { rawValue }
+    var title: String { self == .iPhoneFirst ? "Processar no iPhone" : "Preferir Mac" }
+}
+
+enum ProcessingSchedule: String, CaseIterable, Codable, Identifiable {
+    case automatic
+    case whenCharging
+    case wifiAndCharging
+    case manual
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .automatic: "Automaticamente"
+        case .whenCharging: "Quando estiver carregando"
+        case .wifiAndCharging: "Wi‑Fi e carregando"
+        case .manual: "Manualmente"
+        }
+    }
+}
+
+enum ProcessingJobType: String, Codable {
+    case initial, refinement, reprocess
+}
+
+enum RecordingState: String, Codable {
+    case ready, recording, paused, interrupted, completed, failed
+}
+
+enum JobState: String, Codable {
+    case queued, waitingForManual, waitingForResources, waitingForMac, processing, completed, failed
+}
+
+enum ResultKind: String, Codable {
+    case initial, refined
+}
+
+@Model
+final class Recording {
+    @Attribute(.unique) var id: UUID
+    var title: String
+    var createdAt: Date
+    /// Opcional para permitir migração segura dos primeiros bancos do MVP.
+    var startedAt: Date?
+    var endedAt: Date?
+    var duration: TimeInterval
+    /// Caminho de um arquivo M4A criado uma única vez; a aplicação nunca o sobrescreve.
+    var originalAudioPath: String
+    var stateRaw: String
+    var notes: String
+    var detectedLanguageIdentifier: String?
+    var activeResultID: UUID?
+    var createdByDeviceID: UUID?
+    @Relationship(deleteRule: .cascade, inverse: \AudioAsset.recording) var audioAsset: AudioAsset?
+    @Relationship(deleteRule: .cascade, inverse: \ProcessingJob.recording) var processingJobs: [ProcessingJob]
+    @Relationship(deleteRule: .cascade, inverse: \Transcript.recording) var transcripts: [Transcript]
+    @Relationship(deleteRule: .cascade, inverse: \Speaker.recording) var speakers: [Speaker]
+    @Relationship(deleteRule: .cascade, inverse: \MeetingAnalysis.recording) var analyses: [MeetingAnalysis]
+
+    init(title: String, createdAt: Date = .now, duration: TimeInterval, originalAudioPath: String, state: RecordingState = .completed, createdByDeviceID: UUID? = nil) {
+        self.id = UUID()
+        self.title = title
+        self.createdAt = createdAt
+        self.startedAt = createdAt
+        self.endedAt = createdAt.addingTimeInterval(duration)
+        self.duration = duration
+        self.originalAudioPath = originalAudioPath
+        self.stateRaw = state.rawValue
+        self.notes = ""
+        self.detectedLanguageIdentifier = nil
+        self.activeResultID = nil
+        self.createdByDeviceID = createdByDeviceID
+        self.audioAsset = nil
+        self.processingJobs = []
+        self.transcripts = []
+        self.speakers = []
+        self.analyses = []
+    }
+
+    var state: RecordingState { RecordingState(rawValue: stateRaw) ?? .ready }
+    var originalAudioURL: URL { RecordingFileManager.resolvedURL(for: originalAudioPath) }
+    var hasOriginalAudio: Bool { FileManager.default.fileExists(atPath: originalAudioURL.path) }
+}
+
+/// Metadados do arquivo capturado. O caminho aponta sempre para o mesmo M4A;
+/// processadores devem produzir novos artefatos e nunca alterar este arquivo.
+@Model
+final class AudioAsset {
+    @Attribute(.unique) var id: UUID
+    var relativeFilePath: String
+    var format: String
+    var fileSize: Int64
+    var duration: TimeInterval
+    var checksum: String?
+    var cloudStatusRaw: String
+    var createdAt: Date
+    var recording: Recording?
+
+    init(relativeFilePath: String, format: String = "m4a", fileSize: Int64 = 0, duration: TimeInterval, checksum: String? = nil) {
+        self.id = UUID()
+        self.relativeFilePath = relativeFilePath
+        self.format = format
+        self.fileSize = fileSize
+        self.duration = duration
+        self.checksum = checksum
+        self.cloudStatusRaw = "localOnly"
+        self.createdAt = .now
+    }
+}
+
+@Model
+final class Transcript {
+    @Attribute(.unique) var id: UUID
+    var languageIdentifier: String
+    var createdAt: Date
+    var engine: String
+    var engineVersion: String
+    var text: String
+    var recording: Recording?
+    @Relationship(deleteRule: .cascade, inverse: \TranscriptSegment.transcript) var segments: [TranscriptSegment]
+
+    init(languageIdentifier: String, engine: String, engineVersion: String, text: String = "") {
+        self.id = UUID()
+        self.languageIdentifier = languageIdentifier
+        self.createdAt = .now
+        self.engine = engine
+        self.engineVersion = engineVersion
+        self.text = text
+        self.segments = []
+    }
+}
+
+@Model
+final class TranscriptSegment {
+    @Attribute(.unique) var id: UUID
+    var startTime: TimeInterval
+    var endTime: TimeInterval
+    var text: String
+    var speakerID: UUID?
+    var confidence: Double?
+    var transcript: Transcript?
+
+    init(startTime: TimeInterval, endTime: TimeInterval, text: String, speakerID: UUID? = nil, confidence: Double? = nil) {
+        self.id = UUID()
+        self.startTime = startTime
+        self.endTime = endTime
+        self.text = text
+        self.speakerID = speakerID
+        self.confidence = confidence
+    }
+}
+
+@Model
+final class Speaker {
+    @Attribute(.unique) var id: UUID
+    var displayName: String
+    var localLabel: String
+    var recording: Recording?
+
+    init(displayName: String = "", localLabel: String) {
+        self.id = UUID()
+        self.displayName = displayName
+        self.localLabel = localLabel
+    }
+}
+
+@Model
+final class MeetingAnalysis {
+    @Attribute(.unique) var id: UUID
+    var summary: String
+    var createdAt: Date
+    /// Liga o resumo à versão exata da transcrição usada como evidência.
+    /// Registros anteriores a esta migração ficam sem vínculo e não são
+    /// apresentados como resultado confiável.
+    var sourceTranscriptID: UUID?
+    var recording: Recording?
+    @Relationship(deleteRule: .cascade, inverse: \AnalysisItem.analysis) var items: [AnalysisItem]
+
+    init(summary: String = "", sourceTranscriptID: UUID? = nil) {
+        self.id = UUID()
+        self.summary = summary
+        self.createdAt = .now
+        self.sourceTranscriptID = sourceTranscriptID
+        self.items = []
+    }
+}
+
+enum AnalysisItemKind: String, Codable, Sendable, CaseIterable {
+    case keyPoint, topic, decision, actionItem, followUp
+
+    var title: String {
+        switch self {
+        case .keyPoint: "Pontos principais"
+        case .topic: "Tópicos"
+        case .decision: "Decisões"
+        case .actionItem: "Tarefas"
+        case .followUp: "Follow-ups"
+        }
+    }
+}
+
+@Model
+final class AnalysisItem {
+    @Attribute(.unique) var id: UUID
+    var kindRaw: String
+    var text: String
+    var sourceTimestamp: TimeInterval?
+    var assignee: String?
+    var dueDate: Date?
+    var analysis: MeetingAnalysis?
+
+    init(kind: AnalysisItemKind, text: String, sourceTimestamp: TimeInterval? = nil, assignee: String? = nil, dueDate: Date? = nil) {
+        self.id = UUID()
+        self.kindRaw = kind.rawValue
+        self.text = text
+        self.sourceTimestamp = sourceTimestamp
+        self.assignee = assignee
+        self.dueDate = dueDate
+    }
+
+    var kind: AnalysisItemKind { AnalysisItemKind(rawValue: kindRaw) ?? .keyPoint }
+}
+
+@Model
+final class ProcessingJob {
+    @Attribute(.unique) var id: UUID
+    var createdAt: Date
+    var typeRaw: String?
+    var profileRaw: String
+    var stateRaw: String
+    var shouldPreferMac: Bool
+    var fallbackAfter: Date?
+    var preferredDeviceClass: String?
+    var claimedByDeviceID: UUID?
+    var claimVersion: Int?
+    var claimExpiresAt: Date?
+    var pipelineVersion: String?
+    var deferralReasonRaw: String?
+    var startedAt: Date?
+    var completedAt: Date?
+    var recording: Recording?
+    @Relationship(deleteRule: .cascade, inverse: \ProcessingResult.job) var results: [ProcessingResult]
+
+    init(recording: Recording, profile: ProcessingProfile, shouldPreferMac: Bool, type: ProcessingJobType = .initial) {
+        self.id = UUID()
+        self.createdAt = .now
+        self.typeRaw = type.rawValue
+        self.profileRaw = profile.rawValue
+        self.stateRaw = shouldPreferMac ? JobState.waitingForMac.rawValue : JobState.queued.rawValue
+        self.shouldPreferMac = shouldPreferMac
+        self.fallbackAfter = shouldPreferMac ? Calendar.current.date(byAdding: .minute, value: 30, to: .now) : nil
+        self.preferredDeviceClass = shouldPreferMac ? "mac" : "iPhone"
+        self.claimedByDeviceID = nil
+        self.claimVersion = 0
+        self.claimExpiresAt = nil
+        self.pipelineVersion = "1"
+        self.deferralReasonRaw = nil
+        self.startedAt = nil
+        self.completedAt = nil
+        self.recording = recording
+        self.results = []
+    }
+
+    var profile: ProcessingProfile { ProcessingProfile(rawValue: profileRaw) ?? .balanced }
+    var state: JobState { JobState(rawValue: stateRaw) ?? .queued }
+    var type: ProcessingJobType { ProcessingJobType(rawValue: typeRaw ?? "") ?? .initial }
+    var deferralReason: ProcessingDeferralReason? { deferralReasonRaw.flatMap(ProcessingDeferralReason.init(rawValue:)) }
+}
+
+@Model
+final class ProcessingResult {
+    @Attribute(.unique) var id: UUID
+    var createdAt: Date
+    var kindRaw: String
+    var transcript: String
+    var summary: String
+    var profileRaw: String?
+    var processingDeviceID: UUID?
+    var pipelineVersion: String?
+    var transcriptionEngineVersion: String?
+    var diarizationEngineVersion: String?
+    var intelligenceEngineVersion: String?
+    /// Resultado inicial/refinado só é válido para a transcrição que o gerou.
+    var sourceTranscriptID: UUID?
+    var job: ProcessingJob?
+
+    init(kind: ResultKind, transcript: String = "", summary: String = "", profile: ProcessingProfile = .balanced) {
+        self.id = UUID()
+        self.createdAt = .now
+        self.kindRaw = kind.rawValue
+        self.transcript = transcript
+        self.summary = summary
+        self.profileRaw = profile.rawValue
+        self.processingDeviceID = nil
+        self.pipelineVersion = "1"
+        self.transcriptionEngineVersion = nil
+        self.diarizationEngineVersion = nil
+        self.intelligenceEngineVersion = nil
+        self.sourceTranscriptID = nil
+    }
+
+    var kind: ResultKind { ResultKind(rawValue: kindRaw) ?? .initial }
+    var profile: ProcessingProfile { ProcessingProfile(rawValue: profileRaw ?? "") ?? .balanced }
+}
+
+struct RecordingDraft: Equatable {
+    /// Diretório de uma sessão segmentada, ou arquivo único de uma instalação
+    /// antiga. Durante a migração ambos são recuperáveis.
+    let url: URL
+    let duration: TimeInterval
+    let createdAt: Date
+    let timeline: AudioTimeline?
+
+    init(url: URL, duration: TimeInterval, createdAt: Date, timeline: AudioTimeline? = nil) {
+        self.url = url
+        self.duration = duration
+        self.createdAt = createdAt
+        self.timeline = timeline
+    }
+
+    var isSegmentedCapture: Bool { timeline != nil }
+}
+
+enum RecordingPolicy {
+    nonisolated static let macFallbackDelay: TimeInterval = 30 * 60
+
+    nonisolated static func fallbackDate(from date: Date = .now) -> Date {
+        date.addingTimeInterval(macFallbackDelay)
+    }
+}

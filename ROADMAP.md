@@ -1,0 +1,63 @@
+# Roadmap do MVP local-first
+
+Este arquivo acompanha a execução do roadmap técnico do produto. As fases são
+intencionalmente sequenciais: confiabilidade da captura antes de IA e
+processamento local antes de sincronização ou integrações.
+
+## Base existente (antes dos gates)
+
+- Gravação presencial local com pausa, retomada, recuperação e modo de áudio
+  em segundo plano.
+- Arquivo original imutável, SwiftData, biblioteca, pesquisa, edição, exclusão
+  confirmada e reprodução local.
+- Recuperação de gravação não salva após encerramento inesperado.
+- Modelos de `Recording`, `ProcessingJob` e `ProcessingResult`; perfis de
+  processamento e política "preferir Mac" com fallback local após 30 minutos.
+- Metadados de `AudioAsset`, contratos de transcrição/diarização/inteligência,
+  transcrições, speakers, análise com timestamps de evidência e resultados
+  versionados. Essas camadas estão congeladas até Gates A e B.
+- Telas Gravar, Biblioteca, Buscar, detalhe da reunião, Ajustes e Central de
+  Privacidade.
+- Documentação de arquitetura, fluxo de dados, privacidade, testes e ADRs.
+
+## Em execução — Gate A: confiabilidade de áudio
+
+O caminho de captura validado no iPhone usa `AVAudioRecorder` com AAC em um
+arquivo `.m4a` contínuo, com o modo de áudio apropriado em segundo plano,
+pausa/retomada, diário de recuperação e preservação do original. A tentativa
+anterior com tap de `AVAudioEngine` produziu áudio silencioso no aparelho e
+permanece fora do caminho de produto até haver evidência contrária.
+
+Ainda faltam benchmarks reprodutíveis de 2/5/10 minutos e 2 horas em device
+físico, com tela bloqueada, interrupções, Bluetooth/rota, bateria, thermal e
+recuperação. O argumento de lançamento `-captureBenchmark` produz um relatório
+JSON local do M4A (configuração, duração, tamanho final, recursos e eventos),
+sem alterar a biblioteca ou o áudio. Nenhum pipeline de IA entra no caminho de
+gravação.
+
+## Próximo após a instrumentação do Gate A
+
+- Executar e registrar os benchmarks físicos antes de declarar o Gate A
+  concluído.
+- Manter a transcrição fora do caminho de gravação. Ela prepara os assets de
+  idioma gerenciados pelo sistema com `AssetInventory` e só inicia depois que o
+  arquivo original foi fechado e salvo.
+- Não expandir diarização, CloudKit, webhooks, StoreKit ou BYOAI antes de os
+  benchmarks físicos de captura terem evidência suficiente.
+
+## Após os dois gates
+
+1. Benchmarks e validação de idiomas do `AppleSpeechTranscriptionProvider`.
+2. POC de diarização e alinhamento com a transcrição.
+3. Fila de processamento recuperável e monitor de recursos.
+4. Inteligência local estruturada e análise em chunks.
+5. iCloud opcional, exportação, webhooks e StoreKit, cada um em entrega isolada.
+
+## Deliberadamente fora desta entrega
+
+- Inferência de fala/diarização/LLM.
+- Coordenação entre Mac e iPhone, CloudKit, backend ou qualquer serviço externo.
+- BYOAI e integrações de terceiros.
+
+Esses itens permanecem fora para preservar o escopo local-first do MVP e não
+introduzir egress de dados antes de um controle explícito do usuário.

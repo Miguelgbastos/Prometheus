@@ -1,0 +1,371 @@
+import AVFAudio
+import Foundation
+import UIKit
+
+/// Artefato de diagnóstico local para o Gate A. Ele mede exatamente o caminho
+/// que o produto usa hoje: um arquivo AAC/M4A contínuo gravado por
+/// `AVAudioRecorder`. Não participa da biblioteca, SwiftData ou processamento.
+@MainActor
+final class CaptureBenchmarkRecorder {
+    /// Identifica o ambiente que realmente produziu a evidência do Gate A.
+    /// O relatório continua local e não inclui conteúdo do áudio.
+    struct RuntimeEnvironment: Codable, Sendable, Equatable {
+        let deviceModelIdentifier: String
+        let operatingSystem: String
+        let appVersion: String
+        let appBuild: String
+    }
+
+    struct CaptureConfiguration: Codable, Sendable, Equatable {
+        let format: String
+        let sampleRate: Double
+        let channelCount: Int
+        let bitRate: Int
+    }
+
+    struct AudioSummary: Codable, Sendable, Equatable {
+        let fileName: String
+        let duration: TimeInterval
+        let fileSizeBytes: Int64
+    }
+
+    /// Registra a rota efetivamente escolhida pelo sistema. Isso é essencial
+    /// para validar em device físico se uma gravação longa usou o microfone
+    /// esperado, inclusive após conectar ou remover um acessório Bluetooth.
+    struct AudioRoute: Codable, Sendable, Equatable {
+        struct Port: Codable, Sendable, Equatable {
+            let name: String
+            let type: String
+
+            init(name: String, type: String) {
+                self.name = name
+                self.type = type
+            }
+
+            @MainActor
+            init(_ description: AVAudioSessionPortDescription) {
+                self.init(name: description.portName, type: description.portType.rawValue)
+            }
+        }
+
+        let input: Port?
+        let outputs: [Port]
+
+        init(input: Port?, outputs: [Port]) {
+            self.input = input
+            self.outputs = outputs
+        }
+
+        @MainActor
+        static func current(session: AVAudioSession = .sharedInstance()) -> AudioRoute {
+            let route = session.currentRoute
+            return AudioRoute(
+                input: route.inputs.first.map(Port.init),
+                outputs: route.outputs.map(Port.init)
+            )
+        }
+
+        static let unavailable = AudioRoute(input: nil, outputs: [])
+    }
+
+    struct Event: Codable, Sendable, Equatable {
+        let occurredAt: Date
+        let name: String
+        let route: AudioRoute
+    }
+
+    struct Sample: Codable, Sendable, Equatable {
+        let capturedAt: Date
+        let recordedDuration: TimeInterval
+        let batteryLevel: Float
+        let isOnExternalPower: Bool
+        let thermalState: String
+        let freeStorage: Int64
+        let lowPowerModeEnabled: Bool
+        let isOnWiFi: Bool
+        let processResidentMemoryBytes: Int64
+        let processCPUPercent: Double
+        let audioRoute: AudioRoute
+
+        init(
+            capturedAt: Date,
+            recordedDuration: TimeInterval,
+            batteryLevel: Float,
+            isOnExternalPower: Bool = false,
+            thermalState: String,
+            freeStorage: Int64,
+            lowPowerModeEnabled: Bool,
+            isOnWiFi: Bool = false,
+            processResidentMemoryBytes: Int64,
+            processCPUPercent: Double,
+            audioRoute: AudioRoute
+        ) {
+            self.capturedAt = capturedAt
+            self.recordedDuration = recordedDuration
+            self.batteryLevel = batteryLevel
+            self.isOnExternalPower = isOnExternalPower
+            self.thermalState = thermalState
+            self.freeStorage = freeStorage
+            self.lowPowerModeEnabled = lowPowerModeEnabled
+            self.isOnWiFi = isOnWiFi
+            self.processResidentMemoryBytes = processResidentMemoryBytes
+            self.processCPUPercent = processCPUPercent
+            self.audioRoute = audioRoute
+        }
+    }
+
+    /// Resumo calculado a partir das amostras, para que o Gate A seja
+    /// verificável sem inferir dados manualmente de uma sequência longa.
+    struct Metrics: Codable, Sendable, Equatable {
+        let batteryStart: Float?
+        let batteryEnd: Float?
+        /// Valor positivo significa consumo; negativo significa ganho de carga.
+        let batteryDeltaPerHour: Float?
+        let highestThermalState: String
+        let averageProcessCPUPercent: Double
+        let peakProcessCPUPercent: Double
+        let averageResidentMemoryBytes: Int64
+        let peakResidentMemoryBytes: Int64
+        let enteredBackground: Bool
+        let returnedToForeground: Bool
+        let interruptionCount: Int
+        let routeChangeCount: Int
+    }
+
+    struct Report: Codable, Sendable, Equatable {
+        let schemaVersion: Int
+        let sessionID: UUID
+        let startedAt: Date
+        let endedAt: Date
+        let environment: RuntimeEnvironment
+        let capture: CaptureConfiguration
+        let audio: AudioSummary
+        let initialRoute: AudioRoute
+        let finalRoute: AudioRoute
+        let samples: [Sample]
+        let interruptions: [String]
+        let events: [Event]
+        let metrics: Metrics
+    }
+
+    private let enabled: Bool
+    private let outputDirectory: URL?
+    private var sessionID: UUID?
+    private var startedAt: Date?
+    private var capture: CaptureConfiguration?
+    private var samples: [Sample] = []
+    private var interruptions: [String] = []
+    private var events: [Event] = []
+    private var lastSampleAt: Date?
+
+    init(
+        enabled: Bool = ProcessInfo.processInfo.arguments.contains("-captureBenchmark"),
+        outputDirectory: URL? = nil
+    ) {
+        self.enabled = enabled
+        self.outputDirectory = outputDirectory
+    }
+
+    func start(
+        sessionID: UUID,
+        capture: CaptureConfiguration,
+        resources: ResourceMonitor,
+        route: AudioRoute = .unavailable
+    ) {
+        guard enabled else { return }
+        self.sessionID = sessionID
+        startedAt = .now
+        self.capture = capture
+        samples = []
+        interruptions = []
+        events = []
+        lastSampleAt = nil
+        recordEvent("recordingStarted", route: route)
+        record(recordedDuration: 0, resources: resources, route: route, force: true)
+    }
+
+    func record(
+        recordedDuration: TimeInterval,
+        resources: ResourceMonitor,
+        route: AudioRoute = .unavailable,
+        force: Bool = false
+    ) {
+        guard enabled, sessionID != nil else { return }
+        let now = Date.now
+        guard force || lastSampleAt.map({ now.timeIntervalSince($0) >= 30 }) ?? true else { return }
+        resources.refresh()
+        samples.append(Sample(
+            capturedAt: now,
+            recordedDuration: recordedDuration,
+            batteryLevel: resources.batteryLevel,
+            isOnExternalPower: resources.isOnExternalPower,
+            thermalState: resources.thermalState.benchmarkName,
+            freeStorage: resources.freeStorage,
+            lowPowerModeEnabled: resources.lowPowerModeEnabled,
+            isOnWiFi: resources.isOnWiFi,
+            processResidentMemoryBytes: resources.processResidentMemoryBytes,
+            processCPUPercent: resources.processCPUPercent,
+            audioRoute: route
+        ))
+        lastSampleAt = now
+    }
+
+    func recordInterruption(_ value: String, route: AudioRoute = .unavailable) {
+        guard enabled, sessionID != nil else { return }
+        interruptions.append("\(Date.now.ISO8601Format()) \(value)")
+        recordEvent("interruption: \(value)", route: route)
+    }
+
+    func recordEvent(_ name: String, route: AudioRoute = .unavailable) {
+        guard enabled, sessionID != nil else { return }
+        events.append(Event(occurredAt: .now, name: name, route: route))
+    }
+
+    @discardableResult
+    func finish(
+        recordingURL: URL,
+        duration: TimeInterval,
+        resources: ResourceMonitor,
+        route: AudioRoute = .unavailable
+    ) throws -> URL? {
+        guard enabled, let sessionID, let startedAt, let capture else { return nil }
+        record(recordedDuration: duration, resources: resources, route: route, force: true)
+        recordEvent("recordingStopped", route: route)
+        let values = try recordingURL.resourceValues(forKeys: [.fileSizeKey])
+        let report = Report(
+            schemaVersion: 4,
+            sessionID: sessionID,
+            startedAt: startedAt,
+            endedAt: .now,
+            environment: Self.runtimeEnvironment(),
+            capture: capture,
+            audio: AudioSummary(
+                fileName: recordingURL.lastPathComponent,
+                duration: duration,
+                fileSizeBytes: Int64(values.fileSize ?? 0)
+            ),
+            initialRoute: events.first?.route ?? .unavailable,
+            finalRoute: route,
+            samples: samples,
+            interruptions: interruptions,
+            events: events,
+            metrics: Self.metrics(for: samples, events: events, duration: duration)
+        )
+        let url = try persist(report)
+        reset()
+        return url
+    }
+
+    func discard() {
+        reset()
+    }
+
+    private func reset() {
+        sessionID = nil
+        startedAt = nil
+        capture = nil
+        samples = []
+        interruptions = []
+        events = []
+        lastSampleAt = nil
+    }
+
+    private func persist(_ report: Report) throws -> URL {
+        let root: URL
+        if let outputDirectory {
+            root = outputDirectory
+        } else {
+            root = try FileManager.default.url(
+                for: .applicationSupportDirectory,
+                in: .userDomainMask,
+                appropriateFor: nil,
+                create: true
+            ).appendingPathComponent("CaptureBenchmarks", isDirectory: true)
+        }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let url = root.appendingPathComponent("capture-\(report.sessionID.uuidString).json")
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(report).write(to: url, options: .atomic)
+        return url
+    }
+
+    nonisolated static func metrics(
+        for samples: [Sample],
+        events: [Event],
+        duration: TimeInterval
+    ) -> Metrics {
+        let validBatteryLevels = samples.map(\.batteryLevel).filter { $0 >= 0 }
+        let batteryStart = validBatteryLevels.first
+        let batteryEnd = validBatteryLevels.last
+        let hours = duration / 3_600
+        let batteryDeltaPerHour: Float?
+        if let batteryStart, let batteryEnd, hours > 0 {
+            batteryDeltaPerHour = (batteryStart - batteryEnd) / Float(hours)
+        } else {
+            batteryDeltaPerHour = nil
+        }
+
+        let cpuValues = samples.map(\.processCPUPercent)
+        let memoryValues = samples.map(\.processResidentMemoryBytes)
+        let names = Set(events.map(\.name))
+
+        return Metrics(
+            batteryStart: batteryStart,
+            batteryEnd: batteryEnd,
+            batteryDeltaPerHour: batteryDeltaPerHour,
+            highestThermalState: samples
+                .map(\.thermalState)
+                .max(by: { thermalRank($0) < thermalRank($1) }) ?? "unknown",
+            averageProcessCPUPercent: cpuValues.isEmpty ? 0 : cpuValues.reduce(0, +) / Double(cpuValues.count),
+            peakProcessCPUPercent: cpuValues.max() ?? 0,
+            averageResidentMemoryBytes: memoryValues.isEmpty ? 0 : memoryValues.reduce(0, +) / Int64(memoryValues.count),
+            peakResidentMemoryBytes: memoryValues.max() ?? 0,
+            enteredBackground: names.contains("enteredBackground"),
+            returnedToForeground: names.contains("returnedToForeground"),
+            interruptionCount: events.filter { $0.name.hasPrefix("interruption:") }.count,
+            routeChangeCount: events.filter { $0.name.contains("Rota de entrada removida") }.count
+        )
+    }
+
+    @MainActor private static func runtimeEnvironment() -> RuntimeEnvironment {
+        let bundle = Bundle.main
+        return RuntimeEnvironment(
+            deviceModelIdentifier: hardwareIdentifier(),
+            operatingSystem: "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)",
+            appVersion: bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown",
+            appBuild: bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
+        )
+    }
+
+    nonisolated private static func thermalRank(_ name: String) -> Int {
+        switch name {
+        case "nominal": 0
+        case "fair": 1
+        case "serious": 2
+        case "critical": 3
+        default: -1
+        }
+    }
+
+    nonisolated private static func hardwareIdentifier() -> String {
+        var systemInfo = utsname()
+        uname(&systemInfo)
+        return withUnsafePointer(to: &systemInfo.machine) { pointer in
+            pointer.withMemoryRebound(to: CChar.self, capacity: 1) { String(cString: $0) }
+        }
+    }
+}
+
+private extension ProcessInfo.ThermalState {
+    var benchmarkName: String {
+        switch self {
+        case .nominal: "nominal"
+        case .fair: "fair"
+        case .serious: "serious"
+        case .critical: "critical"
+        @unknown default: "unknown"
+        }
+    }
+}

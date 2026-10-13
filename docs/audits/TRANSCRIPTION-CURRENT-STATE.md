@@ -1,5 +1,14 @@
 # Auditoria — Estado atual da transcrição
 
+> Atualização de 8 de outubro de 2026: esta auditoria registra o spike antigo
+> com `SpeechAnalyzer`; ele não é o caminho ativo após um encerramento do app
+> no aparelho durante a análise. O provider atual usa `SFSpeechRecognizer` com
+> `requiresOnDeviceRecognition = true`. Para os assets do `SpeechTranscriber`,
+> o app agora resolve o locale suportado e usa `AssetInventory.reserve` e
+> `assetInstallationRequest(...).downloadAndInstall()` automaticamente. Esta
+> seção histórica permanece apenas para explicar por que o caminho avançado não
+> foi reativado sem nova validação física.
+
 > PR #1 — Current-State Audit · 2026-10-05
 > Escopo: somente leitura de `AppleSpeechTranscriptionProvider.swift`, `ProcessingCoordinator.swift`,
 > `ProcessingContracts.swift` e dos pontos de uso em `Views.swift`.
