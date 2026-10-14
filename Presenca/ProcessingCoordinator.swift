@@ -531,6 +531,8 @@ final class ProcessingCoordinator {
         liveRecordingID = recording.id
         liveTranscriptText = ""
         liveTranscriptSegments = []
+        let benchmarkStartedAt = Date.now
+        let requestedLanguageIdentifier = locale?.identifier(.bcp47)
         let job = recording.processingJobs.first(where: {
             $0.state == .queued || $0.state == .waitingForManual || $0.state == .waitingForResources || $0.state == .processing || $0.state == .failed
         })
@@ -714,6 +716,20 @@ final class ProcessingCoordinator {
                 fraction: 1,
                 label: transcriptionProgressLabel
             )
+            persistTranscriptionBenchmark(
+                outcome: .completed,
+                recording: recording,
+                job: job,
+                profile: profile,
+                requestedLanguageIdentifier: requestedLanguageIdentifier,
+                resolvedLanguageIdentifier: draft.languageIdentifier,
+                transcriptSegmentCount: draft.segments.count,
+                diarizationCompleted: diarization != nil,
+                transcriptionEngine: draft.engine,
+                failureDiagnostic: nil,
+                startedAt: benchmarkStartedAt,
+                completedChunkCount: TranscriptionChunkingPolicy.default.chunks(for: recording.duration).count
+            )
         } catch is CancellationError {
             job.stateRaw = JobState.queued.rawValue
             job.completedAt = nil
@@ -721,6 +737,19 @@ final class ProcessingCoordinator {
             transcriptionState = .idle
             transcriptionProgress = 0
             transcriptionProgressLabel = "Processamento pausado; o progresso foi salvo"
+            persistTranscriptionBenchmark(
+                outcome: .cancelled,
+                recording: recording,
+                job: job,
+                profile: profile,
+                requestedLanguageIdentifier: requestedLanguageIdentifier,
+                resolvedLanguageIdentifier: nil,
+                transcriptSegmentCount: 0,
+                diarizationCompleted: false,
+                transcriptionEngine: nil,
+                failureDiagnostic: nil,
+                startedAt: benchmarkStartedAt
+            )
         } catch {
             let message = TranscriptionErrorMapper.userMessage(for: error)
             job.stateRaw = JobState.failed.rawValue
@@ -731,7 +760,62 @@ final class ProcessingCoordinator {
             transcriptionState = .failed(message)
             transcriptionProgress = 0
             transcriptionProgressLabel = ""
+            persistTranscriptionBenchmark(
+                outcome: .failed,
+                recording: recording,
+                job: job,
+                profile: profile,
+                requestedLanguageIdentifier: requestedLanguageIdentifier,
+                resolvedLanguageIdentifier: nil,
+                transcriptSegmentCount: 0,
+                diarizationCompleted: false,
+                transcriptionEngine: nil,
+                failureDiagnostic: TranscriptionErrorMapper.diagnostic(for: error),
+                startedAt: benchmarkStartedAt
+            )
         }
+    }
+
+    /// Persiste métricas de validação para o roadmap sem associá-las à reunião
+    /// ou ao conteúdo privado dela. Uma falha ao gravar o diagnóstico nunca
+    /// altera o estado do job nem a transcrição que já foi preservada.
+    private func persistTranscriptionBenchmark(
+        outcome: TranscriptionBenchmarkReporter.Outcome,
+        recording: Recording,
+        job: ProcessingJob,
+        profile: ProcessingProfile,
+        requestedLanguageIdentifier: String?,
+        resolvedLanguageIdentifier: String?,
+        transcriptSegmentCount: Int,
+        diarizationCompleted: Bool,
+        transcriptionEngine: String?,
+        failureDiagnostic: TranscriptionFailureDiagnostic?,
+        startedAt: Date,
+        completedChunkCount: Int? = nil
+    ) {
+        let expectedChunkCount = TranscriptionChunkingPolicy.default.chunks(
+            for: recording.duration
+        ).count
+        let persistedChunkCount = job.transcriptionCheckpointData
+            .flatMap { try? JSONDecoder().decode(TranscriptionCheckpoint.self, from: $0) }?
+            .chunks
+            .filter(\.isCompleted)
+            .count ?? 0
+        let report = TranscriptionBenchmarkReporter.Report(
+            outcome: outcome,
+            requestedLanguageIdentifier: requestedLanguageIdentifier,
+            resolvedLanguageIdentifier: resolvedLanguageIdentifier,
+            profile: profile,
+            audioDurationSeconds: recording.duration,
+            elapsedProcessingSeconds: Date.now.timeIntervalSince(startedAt),
+            expectedChunkCount: expectedChunkCount,
+            completedChunkCount: completedChunkCount ?? persistedChunkCount,
+            transcriptSegmentCount: transcriptSegmentCount,
+            diarizationCompleted: diarizationCompleted,
+            transcriptionEngine: transcriptionEngine,
+            failureDiagnostic: failureDiagnostic
+        )
+        _ = try? TranscriptionBenchmarkReporter.persist(report)
     }
 
     private func expireProcessingJobIfNeeded(

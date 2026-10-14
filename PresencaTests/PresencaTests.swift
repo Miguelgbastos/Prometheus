@@ -13,6 +13,76 @@ import Testing
 
 struct PresencaTests {
 
+    @Test func transcriptionBenchmarkPersistsOnlyTechnicalMetrics() throws {
+        let report = TranscriptionBenchmarkReporter.Report(
+            id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+            finishedAt: Date(timeIntervalSince1970: 1_000),
+            outcome: .completed,
+            requestedLanguageIdentifier: "pt-BR",
+            resolvedLanguageIdentifier: "pt-BR",
+            profile: .balanced,
+            audioDurationSeconds: 600,
+            elapsedProcessingSeconds: 120,
+            expectedChunkCount: 10,
+            completedChunkCount: 10,
+            transcriptSegmentCount: 42,
+            diarizationCompleted: true,
+            transcriptionEngine: "SFSpeechRecognizer on-device",
+            failureDiagnostic: nil
+        )
+
+        let data = try TranscriptionBenchmarkReporter.encoded(report)
+        let json = try #require(String(data: data, encoding: .utf8))
+        #expect(!json.contains("reunião confidencial"))
+        #expect(!json.contains("/var/mobile/Containers"))
+        #expect(!json.contains("participante"))
+
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PrometheusBenchmarkTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = try TranscriptionBenchmarkReporter.persist(report, in: directory)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decoded = try decoder.decode(
+            TranscriptionBenchmarkReporter.Report.self,
+            from: Data(contentsOf: url)
+        )
+
+        #expect(decoded == report)
+        #expect(decoded.coverage == 1)
+        #expect(decoded.realTimeFactor == 0.2)
+    }
+
+    @Test func transcriptionBenchmarkRetentionRemainsBounded() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PrometheusBenchmarkRetention-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        for offset in 0..<3 {
+            let report = TranscriptionBenchmarkReporter.Report(
+                finishedAt: Date(timeIntervalSince1970: TimeInterval(offset)),
+                outcome: .failed,
+                requestedLanguageIdentifier: "pt-BR",
+                resolvedLanguageIdentifier: nil,
+                profile: .efficient,
+                audioDurationSeconds: 60,
+                elapsedProcessingSeconds: 30,
+                expectedChunkCount: 1,
+                completedChunkCount: 0,
+                transcriptSegmentCount: 0,
+                diarizationCompleted: false,
+                transcriptionEngine: nil,
+                failureDiagnostic: .timedOut
+            )
+            _ = try TranscriptionBenchmarkReporter.persist(report, in: directory)
+        }
+
+        try TranscriptionBenchmarkReporter.trimReports(in: directory, maximumCount: 2)
+        let reports = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        #expect(reports.count == 2)
+    }
+
     @Test func macFallbackStartsThirtyMinutesLater() {
         let reference = Date(timeIntervalSince1970: 1_000)
         #expect(RecordingPolicy.fallbackDate(from: reference) == reference.addingTimeInterval(30 * 60))

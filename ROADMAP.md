@@ -53,6 +53,10 @@ iPhone real.
 Já implementado e validado por testes automatizados no aparelho:
 
 - preparação automática dos recursos de idioma Apple ao abrir ou retomar o app;
+- relatório de benchmark de transcrição estritamente local, limitado às últimas
+  100 tentativas e sem áudio, caminho do arquivo, título, transcrição ou nomes;
+  registra somente idioma, duração, tempo de processamento, cobertura de
+  trechos, engine, diarização e categoria estável de eventual falha;
 - início direto da coordenação local logo após salvar o áudio original; ela não
   depende da atualização visual da biblioteca para entrar na fila e ainda
   respeita agenda, recursos e preferência pelo Mac;
