@@ -18,9 +18,21 @@ enum ProcessingProfile: String, CaseIterable, Codable, Identifiable, Sendable {
 
     var detail: String {
         switch self {
-        case .efficient: "Menor consumo e resposta rápida"
-        case .balanced: "Equilíbrio para o uso diário"
-        case .quality: "Prioriza precisão e refinamento"
+        case .efficient: "Menor consumo; falantes podem ser identificados depois"
+        case .balanced: "Transcrição e identificação local de falantes"
+        case .quality: "Prioriza análise detalhada e identificação de falantes"
+        }
+    }
+}
+
+/// Escolhas que realmente afetam o pipeline local. O perfil do job é salvo
+/// junto com a reunião, portanto mudanças em Ajustes valem para novas
+/// gravações e não descartam checkpoints de um processamento já iniciado.
+nonisolated enum ProcessingProfilePolicy {
+    static func runsAutomaticDiarization(for profile: ProcessingProfile) -> Bool {
+        switch profile {
+        case .efficient: false
+        case .balanced, .quality: true
         }
     }
 }

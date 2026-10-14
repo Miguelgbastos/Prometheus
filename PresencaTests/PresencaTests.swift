@@ -148,6 +148,12 @@ struct PresencaTests {
         #expect(ProcessingProfile(rawValue: "quality") == .quality)
     }
 
+    @Test func efficientProfileDefersOptionalDiarization() {
+        #expect(!ProcessingProfilePolicy.runsAutomaticDiarization(for: .efficient))
+        #expect(ProcessingProfilePolicy.runsAutomaticDiarization(for: .balanced))
+        #expect(ProcessingProfilePolicy.runsAutomaticDiarization(for: .quality))
+    }
+
     @Test func durationFormattingSupportsLongMeetings() {
         #expect(timeString(65) == "01:05")
         #expect(timeString(3_661) == "1:01:01")

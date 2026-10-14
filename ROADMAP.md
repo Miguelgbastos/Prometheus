@@ -79,6 +79,8 @@ Já implementado e validado por testes automatizados no aparelho:
   carregamento e Wi‑Fi mantêm as condições selecionadas;
 - diarização opcional, resultados versionados e análise local estruturada em
   chunks, sem descartar a transcrição se a diarização não estiver disponível.
+  O perfil Eficiente deixa essa etapa para uma ação manual; Equilibrado e
+  Qualidade a executam automaticamente após a transcrição.
 
 Esses itens passaram na suíte automatizada no iPhone. Eles não contam como
 evidência dos cenários físicos de áudio do Gate A.

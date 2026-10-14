@@ -616,32 +616,37 @@ final class ProcessingCoordinator {
             }
             let diarization: DiarizationDraft?
             var diarizationNotice: String?
-            do {
-                diarization = try await FluidAudioDiarizationProvider().diarize(
-                    audio: AudioAssetDescriptor(
-                        url: recording.originalAudioURL,
-                        duration: recording.duration,
-                        format: recording.audioAsset?.format ?? "m4a"
-                    ),
-                    expectedSpeakerCount: recording.expectedSpeakerCount,
-                    progress: { value, label in
-                        await callbackSink.diarizationProgress(value, label: label)
-                    },
-                    checkpoint: savedDiarization,
-                    windowCompleted: { checkpoint in
-                        try await callbackSink.persistDiarizationCheckpoint(
-                            checkpoint
-                        )
+            if ProcessingProfilePolicy.runsAutomaticDiarization(for: profile) {
+                do {
+                    diarization = try await FluidAudioDiarizationProvider().diarize(
+                        audio: AudioAssetDescriptor(
+                            url: recording.originalAudioURL,
+                            duration: recording.duration,
+                            format: recording.audioAsset?.format ?? "m4a"
+                        ),
+                        expectedSpeakerCount: recording.expectedSpeakerCount,
+                        progress: { value, label in
+                            await callbackSink.diarizationProgress(value, label: label)
+                        },
+                        checkpoint: savedDiarization,
+                        windowCompleted: { checkpoint in
+                            try await callbackSink.persistDiarizationCheckpoint(
+                                checkpoint
+                            )
+                        }
+                    )
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    guard DiarizationFallbackPolicy.shouldCompleteTranscript(after: error) else {
+                        throw error
                     }
-                )
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                guard DiarizationFallbackPolicy.shouldCompleteTranscript(after: error) else {
-                    throw error
+                    diarization = nil
+                    diarizationNotice = DiarizationFallbackPolicy.completionNotice(for: error)
                 }
+            } else {
                 diarization = nil
-                diarizationNotice = DiarizationFallbackPolicy.completionNotice(for: error)
+                diarizationNotice = "Transcrição concluída; a identificação de falantes pode ser executada depois."
             }
             guard job.state == .processing else {
                 throw TranscriptionError.timedOut
