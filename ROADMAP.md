@@ -35,6 +35,27 @@ JSON local do M4A (configuração, duração, tamanho final, recursos e eventos)
 sem alterar a biblioteca ou o áudio. Nenhum pipeline de IA entra no caminho de
 gravação.
 
+### Exceção de execução autorizada
+
+O desenvolvimento dos componentes locais posteriores foi autorizado antes de
+concluir os benchmarks físicos do Gate A. Isso não encerra nem substitui o Gate
+A: a confiabilidade de uma captura de duas horas ainda depende da evidência no
+iPhone real.
+
+Já implementado e validado por testes automatizados no aparelho:
+
+- preparação automática dos recursos de idioma Apple ao abrir ou retomar o app;
+- transcrição local em trechos de 60 segundos com sobreposição, progresso e
+  checkpoint persistido;
+- preservação dos trechos concluídos após uma falha; uma reunião não pode ser
+  marcada como transcrita se qualquer trecho não silencioso ficou pendente;
+- nova tentativa manual que reinicia somente os trechos pendentes;
+- diarização opcional, resultados versionados e análise local estruturada em
+  chunks, sem descartar a transcrição se a diarização não estiver disponível.
+
+Esses itens passaram na suíte automatizada no iPhone. Eles não contam como
+evidência dos cenários físicos de áudio do Gate A.
+
 ## Próximo após a instrumentação do Gate A
 
 - Executar e registrar os benchmarks físicos antes de declarar o Gate A
