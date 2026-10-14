@@ -182,6 +182,53 @@ struct PresencaTests {
         #expect(markdown.contains("## Notas"))
     }
 
+    @Test @MainActor func exportUsesOnlyAnalysisBackedByTheExportedTranscript() {
+        let recording = Recording(
+            title: "Reunião",
+            createdAt: Date(timeIntervalSince1970: 1_000),
+            duration: 60,
+            originalAudioPath: "OriginalAudio/meeting.m4a"
+        )
+        let previousTranscript = Transcript(
+            languageIdentifier: "pt-BR",
+            engine: "Apple Speech",
+            engineVersion: "1",
+            text: "Versão anterior"
+        )
+        previousTranscript.createdAt = Date(timeIntervalSince1970: 1_001)
+        let currentTranscript = Transcript(
+            languageIdentifier: "pt-BR",
+            engine: "Apple Speech",
+            engineVersion: "1",
+            text: "Versão atual"
+        )
+        currentTranscript.createdAt = Date(timeIntervalSince1970: 1_002)
+        previousTranscript.recording = recording
+        currentTranscript.recording = recording
+        recording.transcripts = [previousTranscript, currentTranscript]
+
+        let currentAnalysis = MeetingAnalysis(
+            summary: "Resumo da versão atual",
+            sourceTranscriptID: currentTranscript.id
+        )
+        currentAnalysis.createdAt = Date(timeIntervalSince1970: 1_003)
+        currentAnalysis.recording = recording
+        let staleAnalysis = MeetingAnalysis(
+            summary: "Resumo que não deve ser exportado",
+            sourceTranscriptID: previousTranscript.id
+        )
+        // Mesmo uma análise antiga criada depois não pode substituir a que
+        // corresponde ao texto a ser exportado.
+        staleAnalysis.createdAt = Date(timeIntervalSince1970: 1_004)
+        staleAnalysis.recording = recording
+        recording.analyses = [currentAnalysis, staleAnalysis]
+
+        let snapshot = MeetingExportSnapshot.make(from: recording)
+
+        #expect(snapshot.transcript == "Versão atual")
+        #expect(snapshot.summary == "Resumo da versão atual")
+    }
+
     @Test func audioExportCopiesTheOriginalWithoutChangingIt() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }

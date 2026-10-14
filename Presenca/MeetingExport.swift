@@ -86,7 +86,14 @@ nonisolated struct MeetingExportSnapshot: Sendable, Codable {
                     speaker: $0.speakerID.flatMap { speakers[$0] }
                 )
             }
-        let analysis = recording.analyses.max { $0.createdAt < $1.createdAt }
+        // Um resumo só é exportável com a mesma versão da transcrição que
+        // acompanha o arquivo. Isso impede que um reprocessamento deixe uma
+        // análise antiga parecendo evidência do texto atual.
+        let analysis = transcript.flatMap { transcript in
+            recording.analyses
+                .filter { $0.sourceTranscriptID == transcript.id }
+                .max { $0.createdAt < $1.createdAt }
+        }
         let items = (analysis?.items ?? []).map {
             AnalysisItem(
                 kind: $0.kind.title,
