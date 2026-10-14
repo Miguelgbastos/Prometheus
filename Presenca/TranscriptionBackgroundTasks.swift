@@ -2,6 +2,18 @@ import BackgroundTasks
 import Foundation
 import SwiftData
 
+/// `BGTask` é criado e entregue exclusivamente pelo scheduler na fila dele.
+/// O app só o toca depois de encaminhá-lo integralmente à Main Actor, onde
+/// define expiração e conclusão. A caixa torna essa transferência explícita
+/// para o verificador de concorrência do Swift 6.
+nonisolated private final class BackgroundTaskBox: @unchecked Sendable {
+    let task: BGTask
+
+    init(_ task: BGTask) {
+        self.task = task
+    }
+}
+
 nonisolated enum BackgroundTranscriptionPolicy {
     static let processingIdentifier = "com.miguelbastos.presenca.mvp.transcription.processing"
     static let continuedPrefix = "com.miguelbastos.presenca.mvp.transcription.continued"
@@ -71,10 +83,8 @@ final class TranscriptionBackgroundTaskManager {
         let processingRegistered = BGTaskScheduler.shared.register(
             forTaskWithIdentifier: BackgroundTranscriptionPolicy.processingIdentifier,
             using: nil
-        ) { [weak self] task in
-            Task { @MainActor in
-                self?.receive(task: task, recordingID: nil, userInitiated: false)
-            }
+        ) { task in
+            Self.forwardLaunch(task: task, recordingID: nil, userInitiated: false)
         }
         automaticRegistered = processingRegistered
     }
@@ -210,14 +220,30 @@ final class TranscriptionBackgroundTaskManager {
         let registered = BGTaskScheduler.shared.register(
             forTaskWithIdentifier: identifier,
             using: nil
-        ) { [weak self] task in
-            Task { @MainActor in
-                self?.receive(task: task, recordingID: recordingID, userInitiated: true)
-            }
+        ) { task in
+            Self.forwardLaunch(task: task, recordingID: recordingID, userInitiated: true)
         }
         guard registered else { return false }
         continuedRegisteredIdentifiers.insert(identifier)
         return true
+    }
+
+    /// O scheduler invoca seu handler numa fila própria. Não capturamos `self`
+    /// (isolado à Main Actor) nessa closure; isso evita a precondição de
+    /// isolamento do Swift 6 antes que o hop assíncrono possa acontecer.
+    nonisolated private static func forwardLaunch(
+        task: BGTask,
+        recordingID: UUID?,
+        userInitiated: Bool
+    ) {
+        let taskBox = BackgroundTaskBox(task)
+        Task { @MainActor in
+            Self.shared.receive(
+                task: taskBox.task,
+                recordingID: recordingID,
+                userInitiated: userInitiated
+            )
+        }
     }
 
     private func submit(_ request: BGTaskRequest) async throws {
