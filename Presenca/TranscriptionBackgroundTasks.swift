@@ -181,8 +181,13 @@ final class TranscriptionBackgroundTaskManager {
     private func receive(task: BGTask, recordingID: UUID?, userInitiated: Bool) {
         automaticRequestPending = false
         guard handler != nil else {
-            task.expirationHandler = {
-                task.setTaskCompleted(success: false)
+            task.expirationHandler = { [weak self] in
+                Task { @MainActor in
+                    self?.pendingLaunches.removeAll {
+                        $0.0.identifier == task.identifier
+                    }
+                    task.setTaskCompleted(success: false)
+                }
             }
             pendingLaunches.append((task, recordingID, userInitiated))
             return

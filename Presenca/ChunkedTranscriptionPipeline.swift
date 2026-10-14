@@ -67,7 +67,7 @@ nonisolated protocol SpeechChunkRecognizing: Sendable {
         audioURL: URL,
         locale: Locale,
         timeout: TimeInterval,
-        progress: @escaping @MainActor @Sendable (TimeInterval, RecognizedAudioChunk?) -> Void
+        progress: @escaping @Sendable (TimeInterval, RecognizedAudioChunk?) async -> Void
     ) async throws -> RecognizedAudioChunk
 }
 
@@ -210,14 +210,19 @@ nonisolated enum TranscriptionErrorMapper {
     }
 }
 
-@MainActor
-private final class ChunkLiveProgressState {
+private actor ChunkLiveProgressState {
     private var latestElapsed: TimeInterval = -1
+    private var isOpen = true
 
     func accepts(_ elapsed: TimeInterval) -> Bool {
+        guard isOpen else { return false }
         guard elapsed >= latestElapsed else { return false }
         latestElapsed = elapsed
         return true
+    }
+
+    func close() {
+        isOpen = false
     }
 }
 
@@ -249,9 +254,9 @@ actor ChunkedTranscriptionEngine {
         audio: AudioAssetDescriptor,
         locale: Locale,
         checkpoint initialCheckpoint: TranscriptionCheckpoint?,
-        progress: @escaping @MainActor @Sendable (Double, String) -> Void,
-        checkpointUpdated: @escaping @MainActor @Sendable (TranscriptionCheckpoint) throws -> Void,
-        liveResult: @escaping @MainActor @Sendable (RecognizedAudioChunk) -> Void = { _ in }
+        progress: @escaping @Sendable (Double, String) async -> Void,
+        checkpointUpdated: @escaping @Sendable (TranscriptionCheckpoint) async throws -> Void,
+        liveResult: @escaping @Sendable (RecognizedAudioChunk) async -> Void = { _ in }
     ) async throws -> ChunkedTranscriptionOutput {
         let plans = chunkingPolicy.chunks(for: audio.duration)
         guard !plans.isEmpty else { throw TranscriptionError.unreadableAudio }
@@ -295,28 +300,26 @@ actor ChunkedTranscriptionEngine {
                     continue
                 }
 
-                var attempts = 0
+                var attempts = checkpoint.chunks[position].attempts
                 recognitionLoop: while attempts < retryPolicy.maxAttempts {
                     try Task.checkCancellation()
                     attempts += 1
+                    let completedResults = checkpoint.chunks.compactMap(\.result)
+                    let liveProgressState = ChunkLiveProgressState()
 
                     do {
-                        let completedResults = checkpoint.chunks.compactMap(\.result)
-                        let liveProgressState = await MainActor.run {
-                            ChunkLiveProgressState()
-                        }
                         let recognized = try await recognizer.recognize(
                             audioURL: prepared.url,
                             locale: locale,
                             timeout: TranscriptionTimeoutPolicy.timeout(forAudioDuration: plan.duration),
                             progress: { elapsed, partial in
-                                guard liveProgressState.accepts(elapsed) else { return }
+                                guard await liveProgressState.accepts(elapsed) else { return }
                                 let absoluteTime = max(
                                     plan.contentStart,
                                     min(audio.duration, plan.audioStart + max(0, elapsed))
                                 )
                                 let value = absoluteTime / max(1, audio.duration)
-                                progress(
+                                await progress(
                                     value,
                                     "Trecho \(position + 1) de \(plans.count) • \(Self.clock(absoluteTime)) de \(Self.clock(audio.duration))"
                                 )
@@ -329,20 +332,22 @@ actor ChunkedTranscriptionEngine {
                                         completedResults + [partialCheckpoint],
                                         audioDuration: audio.duration
                                     )
-                                    liveResult(merged)
+                                    await liveResult(merged)
                                 }
                             }
                         )
-                        checkpoint.chunks[position].attempts += attempts
+                        await liveProgressState.close()
+                        checkpoint.chunks[position].attempts = attempts
                         checkpoint.chunks[position].lastErrorMessage = nil
                         checkpoint.chunks[position].result = Self.offsetAndTrim(recognized, for: plan)
                         try await checkpointUpdated(checkpoint)
                         break recognitionLoop
                     } catch {
+                        await liveProgressState.close()
                         if error is CancellationError { throw error }
                         switch TranscriptionErrorMapper.disposition(for: error) {
                         case .silent:
-                            checkpoint.chunks[position].attempts += attempts
+                            checkpoint.chunks[position].attempts = attempts
                             checkpoint.chunks[position].lastErrorMessage = nil
                             checkpoint.chunks[position].result = RecognizedAudioChunkCheckpoint(
                                 text: "",
@@ -353,22 +358,29 @@ actor ChunkedTranscriptionEngine {
                         case .retryable where attempts < retryPolicy.maxAttempts:
                             try await scheduler.sleep(for: retryPolicy.delay(beforeRetry: attempts))
                         case .retryable(let mapped), .fatal(let mapped):
-                            throw TranscriptionError.chunkFailed(
-                                current: position + 1,
-                                total: plans.count,
-                                reason: mapped.localizedDescription,
-                                retryable: TranscriptionErrorMapper.isRetryable(mapped)
-                            )
+                            checkpoint.chunks[position].attempts = attempts
+                            checkpoint.chunks[position].lastErrorMessage =
+                                mapped.localizedDescription
+                            checkpoint.chunks[position].result =
+                                RecognizedAudioChunkCheckpoint(
+                                    text: "",
+                                    segments: []
+                                )
+                            try await checkpointUpdated(checkpoint)
+                            break recognitionLoop
                         }
                     }
                 }
                 guard checkpoint.chunks[position].isCompleted else {
-                    throw TranscriptionError.chunkFailed(
-                        current: position + 1,
-                        total: plans.count,
-                        reason: TranscriptionError.serviceInterrupted.localizedDescription,
-                        retryable: true
-                    )
+                    checkpoint.chunks[position].attempts = attempts
+                    checkpoint.chunks[position].lastErrorMessage =
+                        TranscriptionError.serviceInterrupted.localizedDescription
+                    checkpoint.chunks[position].result =
+                        RecognizedAudioChunkCheckpoint(
+                            text: "",
+                            segments: []
+                        )
+                    try await checkpointUpdated(checkpoint)
                 }
             } catch {
                 await materializer.remove(prepared)

@@ -1,6 +1,12 @@
 import SwiftUI
 import SwiftData
 
+nonisolated enum AppRuntime {
+    static var isRunningTests: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    }
+}
+
 @main
 struct PrometheusApp: App {
     private let modelContainer: ModelContainer
@@ -9,7 +15,10 @@ struct PrometheusApp: App {
     init() {
         let coordinator = ProcessingCoordinator()
         _processing = State(initialValue: coordinator)
-        TranscriptionBackgroundTaskManager.shared.registerAutomaticHandler()
+        if !AppRuntime.isRunningTests {
+            TranscriptionTemporaryFileCleanup.cleanupOrphans()
+            TranscriptionBackgroundTaskManager.shared.registerAutomaticHandler()
+        }
         do {
             let container = try ModelContainer(for:
                 Recording.self,
@@ -23,10 +32,12 @@ struct PrometheusApp: App {
                 ProcessingResult.self
             )
             modelContainer = container
-            TranscriptionBackgroundTaskManager.shared.configure(
-                modelContainer: container,
-                coordinator: coordinator
-            )
+            if !AppRuntime.isRunningTests {
+                TranscriptionBackgroundTaskManager.shared.configure(
+                    modelContainer: container,
+                    coordinator: coordinator
+                )
+            }
         } catch {
             fatalError("Não foi possível preparar a biblioteca local: \(error.localizedDescription)")
         }

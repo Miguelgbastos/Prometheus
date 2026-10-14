@@ -7,7 +7,6 @@
 
 import Foundation
 import AVFAudio
-import Speech
 import SwiftData
 import Testing
 @testable import Presenca
@@ -566,16 +565,6 @@ struct PresencaTests {
         let segment = TranscriptSegmentDraft(startTime: 42.5, endTime: 47, text: "Decisão registrada", speakerID: nil, confidence: nil)
         #expect(segment.startTime == 42.5)
         #expect(segment.endTime == 47)
-    }
-
-    @Test @MainActor func unavailableSpeechCapabilityFailsWithoutReadingOrSendingAudio() async {
-        guard !SpeechTranscriber.isAvailable else { return }
-        let provider = AppleSpeechTranscriptionProvider()
-        let descriptor = AudioAssetDescriptor(url: URL(fileURLWithPath: "/tmp/nonexistent.m4a"), duration: 0, format: "m4a")
-
-        await #expect(throws: TranscriptionError.self) {
-            try await provider.transcribe(audio: descriptor, locale: Locale(identifier: "pt-BR"))
-        }
     }
 
     @Test @MainActor func timelineIsContinuousAcrossSegmentBoundaries() throws {

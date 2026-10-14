@@ -1,9 +1,11 @@
 @preconcurrency import FluidAudio
+import CryptoKit
 import Foundation
 
 nonisolated enum OnDeviceDiarizationError: LocalizedError, Sendable {
     case noSpeech
     case unavailable
+    case modelsUnavailable
 
     var errorDescription: String? {
         switch self {
@@ -11,13 +13,92 @@ nonisolated enum OnDeviceDiarizationError: LocalizedError, Sendable {
             "Não foi possível encontrar fala suficiente para separar os falantes."
         case .unavailable:
             "A identificação local de falantes não pôde ser concluída. O áudio e a transcrição foram preservados."
+        case .modelsUnavailable:
+            "Conecte ao Wi‑Fi para baixar os modelos locais de identificação de falantes."
         }
     }
 }
 
-/// Pipeline offline pyannote/WeSpeaker/VBx do FluidAudio. Os modelos podem ser
-/// preparados uma vez pelo pacote, mas áudio, embeddings e clustering nunca
-/// saem do aparelho.
+nonisolated struct DiarizationWindowCheckpoint: Codable, Sendable, Equatable {
+    let index: Int
+    let segments: [DiarizationSegmentDraft]
+}
+
+nonisolated struct DiarizationCheckpoint: Codable, Sendable, Equatable {
+    static let currentVersion = 1
+
+    let version: Int
+    let audioDuration: TimeInterval
+    let expectedSpeakerCount: Int?
+    var windows: [DiarizationWindowCheckpoint]
+    var speakerProfiles: [String: [Float]]
+    var nextSpeakerIndex: Int
+
+    init(audioDuration: TimeInterval, expectedSpeakerCount: Int?) {
+        version = Self.currentVersion
+        self.audioDuration = audioDuration
+        self.expectedSpeakerCount = expectedSpeakerCount
+        windows = []
+        speakerProfiles = [:]
+        nextSpeakerIndex = 0
+    }
+
+    func isCompatible(
+        audioDuration: TimeInterval,
+        expectedSpeakerCount: Int?
+    ) -> Bool {
+        version == Self.currentVersion
+            && abs(self.audioDuration - audioDuration) < 0.01
+            && self.expectedSpeakerCount == expectedSpeakerCount
+    }
+}
+
+nonisolated enum DiarizationProgressPolicy {
+    static func next(
+        last: Double,
+        candidate: Double,
+        force: Bool
+    ) -> Double? {
+        let clamped = min(1, max(0, candidate))
+        guard force || clamped >= last + 0.01 else { return nil }
+        return max(last, clamped)
+    }
+}
+
+private actor OrderedDiarizationProgress {
+    private var lastFraction = -1.0
+    private let callback: @Sendable (Double, String) async -> Void
+
+    init(callback: @escaping @Sendable (Double, String) async -> Void) {
+        self.callback = callback
+    }
+
+    func report(_ fraction: Double, label: String, force: Bool = false) async {
+        guard let next = DiarizationProgressPolicy.next(
+            last: lastFraction,
+            candidate: fraction,
+            force: force
+        ) else { return }
+        lastFraction = next
+        await callback(lastFraction, label)
+    }
+}
+
+nonisolated enum DiarizationSpeakerIdentity {
+    static func stableID(audio: AudioAssetDescriptor, index: Int) -> UUID {
+        let seed = "\(audio.url.lastPathComponent)|\(audio.duration)|\(index)"
+        let bytes = Array(SHA256.hash(data: Data(seed.utf8)).prefix(16))
+        return UUID(uuid: (
+            bytes[0], bytes[1], bytes[2], bytes[3],
+            bytes[4], bytes[5], bytes[6], bytes[7],
+            bytes[8], bytes[9], bytes[10], bytes[11],
+            bytes[12], bytes[13], bytes[14], bytes[15]
+        ))
+    }
+}
+
+/// Processa janelas de dez minutos e liga os clusters por similaridade de
+/// embeddings. Cada janela concluída é persistível e o áudio nunca sai do app.
 actor FluidAudioDiarizationProvider: DiarizationProvider {
     func diarize(audio: AudioAssetDescriptor) async throws -> DiarizationDraft {
         try await diarize(
@@ -30,48 +111,189 @@ actor FluidAudioDiarizationProvider: DiarizationProvider {
     func diarize(
         audio: AudioAssetDescriptor,
         expectedSpeakerCount: Int?,
-        progress: @escaping @MainActor @Sendable (Double, String) -> Void
+        progress: @escaping @Sendable (Double, String) async -> Void,
+        checkpoint: DiarizationCheckpoint? = nil,
+        windowCompleted: @escaping @Sendable (DiarizationCheckpoint) async throws -> Void = { _ in }
     ) async throws -> DiarizationDraft {
+        let windows = TranscriptionChunkingPolicy(
+            chunkDuration: 10 * 60,
+            overlap: 0
+        ).chunks(for: audio.duration)
+        guard !windows.isEmpty else { throw OnDeviceDiarizationError.noSpeech }
+
+        var state: DiarizationCheckpoint
+        if let checkpoint,
+           checkpoint.isCompatible(
+               audioDuration: audio.duration,
+               expectedSpeakerCount: expectedSpeakerCount
+           ) {
+            state = checkpoint
+        } else {
+            state = DiarizationCheckpoint(
+                audioDuration: audio.duration,
+                expectedSpeakerCount: expectedSpeakerCount
+            )
+        }
+
         var config = OfflineDiarizerConfig()
         if let expectedSpeakerCount, expectedSpeakerCount > 0 {
-            config.clustering.numSpeakers = expectedSpeakerCount
+            config.clustering.maxSpeakers = expectedSpeakerCount
         }
 
         let manager = OfflineDiarizerManager(config: config)
-        await progress(0, "Preparando identificação local de falantes")
-        try await manager.prepareModels()
-
-        let prepared = try SegmentedAudioMaterializer.prepare(audio)
-        defer { SegmentedAudioMaterializer.removeIfNeeded(prepared) }
-        let result = try await manager.process(prepared.url) { completed, total in
-            let fraction = Double(completed) / Double(max(1, total))
-            Task { @MainActor in
-                progress(fraction, "Identificando falantes • \(completed) de \(total)")
-            }
+        let reporter = OrderedDiarizationProgress(callback: progress)
+        await reporter.report(
+            0,
+            label: "Preparando identificação local de falantes",
+            force: true
+        )
+        do {
+            try await manager.prepareModels()
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw OnDeviceDiarizationError.modelsUnavailable
         }
-        guard !result.segments.isEmpty else { throw OnDeviceDiarizationError.noSpeech }
 
-        var speakerIDs: [String: UUID] = [:]
-        let rawSegments = result.segments
-            .sorted { $0.startTimeSeconds < $1.startTimeSeconds }
-            .map { segment -> DiarizationSegmentDraft in
-                let speakerID = speakerIDs[segment.speakerId] ?? {
-                    let id = UUID()
-                    speakerIDs[segment.speakerId] = id
-                    return id
-                }()
+        let materializer = SegmentedAudioChunkMaterializer()
+        for window in windows where !state.windows.contains(where: {
+            $0.index == window.index
+        }) {
+            try Task.checkCancellation()
+            let prepared = try await materializer.materialize(
+                audio: audio,
+                chunk: window
+            )
+            let result: DiarizationResult
+            do {
+                result = try await manager.process(prepared.url) { completed, total in
+                    let local = Double(completed) / Double(max(1, total))
+                    let overall = (Double(window.index) + local)
+                        / Double(windows.count)
+                    Task {
+                        await reporter.report(
+                            overall,
+                            label: "Identificando falantes • janela \(window.index + 1) de \(windows.count)"
+                        )
+                    }
+                }
+            } catch is CancellationError {
+                await materializer.remove(prepared)
+                throw CancellationError()
+            } catch {
+                await materializer.remove(prepared)
+                state.windows.append(
+                    DiarizationWindowCheckpoint(index: window.index, segments: [])
+                )
+                state.windows.sort { $0.index < $1.index }
+                try await windowCompleted(state)
+                continue
+            }
+            await materializer.remove(prepared)
+            try Task.checkCancellation()
+
+            let localSpeakers = result.segments
+                .sorted { $0.startTimeSeconds < $1.startTimeSeconds }
+                .reduce(into: [String]()) { values, segment in
+                    if !values.contains(segment.speakerId) {
+                        values.append(segment.speakerId)
+                    }
+                }
+            var mapping: [String: UUID] = [:]
+            for localSpeaker in localSpeakers {
+                let embedding = result.speakerDatabase?[localSpeaker] ?? []
+                let matched = Self.bestMatch(
+                    for: embedding,
+                    profiles: state.speakerProfiles
+                )
+                let globalID: UUID
+                if let matched, matched.similarity >= 0.68,
+                   let id = UUID(uuidString: matched.id) {
+                    globalID = id
+                    state.speakerProfiles[matched.id] = Self.average(
+                        state.speakerProfiles[matched.id] ?? [],
+                        embedding
+                    )
+                } else {
+                    globalID = DiarizationSpeakerIdentity.stableID(
+                        audio: audio,
+                        index: state.nextSpeakerIndex
+                    )
+                    state.nextSpeakerIndex += 1
+                    state.speakerProfiles[globalID.uuidString] = embedding
+                }
+                mapping[localSpeaker] = globalID
+            }
+
+            let globalSegments = result.segments.compactMap {
+                segment -> DiarizationSegmentDraft? in
+                guard let speakerID = mapping[segment.speakerId] else { return nil }
                 return DiarizationSegmentDraft(
                     speakerID: speakerID,
-                    startTime: TimeInterval(segment.startTimeSeconds),
-                    endTime: TimeInterval(segment.endTimeSeconds),
+                    startTime: window.audioStart
+                        + TimeInterval(segment.startTimeSeconds),
+                    endTime: min(
+                        audio.duration,
+                        window.audioStart + TimeInterval(segment.endTimeSeconds)
+                    ),
                     confidence: Double(segment.qualityScore)
                 )
             }
-        await progress(1, "Falantes identificados")
-        return DiarizationDraft(
-            segments: DiarizationPostProcessor.smoothAndMerge(rawSegments)
+            state.windows.append(
+                DiarizationWindowCheckpoint(
+                    index: window.index,
+                    segments: DiarizationPostProcessor.smoothAndMerge(
+                        globalSegments
+                    )
+                )
+            )
+            state.windows.sort { $0.index < $1.index }
+            try await windowCompleted(state)
+            await reporter.report(
+                Double(state.windows.count) / Double(windows.count),
+                label: "Falantes • janela \(state.windows.count) de \(windows.count)",
+                force: true
+            )
+        }
+
+        let segments = DiarizationPostProcessor.smoothAndMerge(
+            state.windows.flatMap(\.segments)
         )
+        guard !segments.isEmpty else { throw OnDeviceDiarizationError.noSpeech }
+        await reporter.report(1, label: "Falantes identificados", force: true)
+        return DiarizationDraft(segments: segments)
     }
+
+    private static func bestMatch(
+        for embedding: [Float],
+        profiles: [String: [Float]]
+    ) -> (id: String, similarity: Double)? {
+        guard !embedding.isEmpty else { return nil }
+        return profiles.compactMap { id, profile in
+            guard profile.count == embedding.count else { return nil }
+            return (id, cosine(embedding, profile))
+        }
+        .max { $0.1 < $1.1 }
+    }
+
+    private static func cosine(_ lhs: [Float], _ rhs: [Float]) -> Double {
+        var dot = 0.0
+        var lhsNorm = 0.0
+        var rhsNorm = 0.0
+        for (left, right) in zip(lhs, rhs) {
+            dot += Double(left * right)
+            lhsNorm += Double(left * left)
+            rhsNorm += Double(right * right)
+        }
+        guard lhsNorm > 0, rhsNorm > 0 else { return 0 }
+        return dot / (sqrt(lhsNorm) * sqrt(rhsNorm))
+    }
+
+    private static func average(_ lhs: [Float], _ rhs: [Float]) -> [Float] {
+        guard lhs.count == rhs.count, !lhs.isEmpty else { return rhs }
+        return zip(lhs, rhs).map { ($0 + $1) / 2 }
+    }
+
 }
 
 nonisolated enum DiarizationPostProcessor {

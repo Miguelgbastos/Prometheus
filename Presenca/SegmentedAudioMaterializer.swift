@@ -261,3 +261,27 @@ actor AVAudioFileEnergyMeter: AudioEnergyMeasuring {
         return foundFrames
     }
 }
+
+nonisolated enum TranscriptionTemporaryFileCleanup {
+    static func cleanupOrphans() {
+        guard let caches = try? FileManager.default.url(
+            for: .cachesDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        ) else { return }
+        cleanup(
+            directories: [
+                caches.appendingPathComponent("TranscriptionChunks", isDirectory: true),
+                caches.appendingPathComponent("TranscriptionInput", isDirectory: true)
+            ]
+        )
+    }
+
+    static func cleanup(directories: [URL]) {
+        for directory in directories
+        where FileManager.default.fileExists(atPath: directory.path) {
+            try? FileManager.default.removeItem(at: directory)
+        }
+    }
+}

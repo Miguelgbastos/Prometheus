@@ -43,6 +43,7 @@ struct ContentView: View {
     }
 
     private func recoverAndResumePendingProcessing() async {
+        guard !AppRuntime.isRunningTests else { return }
         resources.refresh()
         await capabilities.refresh(preferredLocale: selectedTranscriptionLocale)
 

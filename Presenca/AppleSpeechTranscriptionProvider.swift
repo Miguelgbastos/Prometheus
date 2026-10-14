@@ -13,6 +13,7 @@ nonisolated enum TranscriptionError: LocalizedError, Sendable {
     case serviceInterrupted
     case recognitionFailed
     case diarizationFailed
+    case diarizationModelsUnavailable
     case chunkFailed(current: Int, total: Int, reason: String, retryable: Bool)
 
     var errorDescription: String? {
@@ -27,13 +28,14 @@ nonisolated enum TranscriptionError: LocalizedError, Sendable {
         case .serviceInterrupted: "O reconhecimento de fala do iPhone foi interrompido. O progresso foi salvo e a transcrição pode continuar."
         case .recognitionFailed: "Não foi possível transcrever este trecho no iPhone. O áudio e o progresso já concluído foram preservados."
         case .diarizationFailed: "Não foi possível concluir a identificação local de falantes. O progresso foi preservado para tentar novamente."
+        case .diarizationModelsUnavailable: "Conecte ao Wi‑Fi para baixar os modelos locais de identificação de falantes. A tentativa será retomada depois."
         case let .chunkFailed(current, total, reason, _): "Não foi possível concluir o trecho \(current) de \(total). \(reason)"
         }
     }
 
     var isRetryable: Bool {
         switch self {
-        case .serviceInterrupted, .timedOut, .diarizationFailed:
+        case .serviceInterrupted, .timedOut, .diarizationFailed, .diarizationModelsUnavailable:
             true
         case .chunkFailed(_, _, _, let retryable):
             retryable
@@ -133,9 +135,9 @@ actor AppleSpeechTranscriptionProvider: TranscriptionProvider {
         audio: AudioAssetDescriptor,
         locale: Locale?,
         checkpoint: TranscriptionCheckpoint?,
-        progress: @escaping @MainActor @Sendable (Double, String) -> Void,
-        checkpointUpdated: @escaping @MainActor @Sendable (TranscriptionCheckpoint) throws -> Void,
-        liveResult: @escaping @MainActor @Sendable (RecognizedAudioChunk) -> Void = { _ in }
+        progress: @escaping @Sendable (Double, String) async -> Void,
+        checkpointUpdated: @escaping @Sendable (TranscriptionCheckpoint) async throws -> Void,
+        liveResult: @escaping @Sendable (RecognizedAudioChunk) async -> Void = { _ in }
     ) async throws -> TranscriptDraft {
         await progress(0, "Preparando áudio local")
         let resolvedLocale = try await resolvedLocale(requested: locale, progress: progress)
@@ -175,7 +177,7 @@ actor AppleSpeechTranscriptionProvider: TranscriptionProvider {
 
     private func resolvedLocale(
         requested: Locale?,
-        progress: @escaping @MainActor @Sendable (Double, String) -> Void
+        progress: @escaping @Sendable (Double, String) async -> Void
     ) async throws -> Locale {
         if useSpeechAnalyzer {
             do {
@@ -212,7 +214,7 @@ actor AppleSpeechTranscriptionProvider: TranscriptionProvider {
 
     private func analyzerLocale(
         requested: Locale?,
-        progress: @escaping @MainActor @Sendable (Double, String) -> Void
+        progress: @escaping @Sendable (Double, String) async -> Void
     ) async throws -> Locale {
         let automaticLocale = await SpeechLocalePolicy.automaticLocale()
         let requested = requested ?? automaticLocale
@@ -293,7 +295,7 @@ actor FallbackSpeechChunkRecognizer: SpeechChunkRecognizing {
         audioURL: URL,
         locale: Locale,
         timeout: TimeInterval,
-        progress: @escaping @MainActor @Sendable (TimeInterval, RecognizedAudioChunk?) -> Void
+        progress: @escaping @Sendable (TimeInterval, RecognizedAudioChunk?) async -> Void
     ) async throws -> RecognizedAudioChunk {
         do {
             let result = try await primary.recognize(
@@ -329,7 +331,7 @@ actor SpeechAnalyzerChunkRecognizer: SpeechChunkRecognizing {
         audioURL: URL,
         locale: Locale,
         timeout: TimeInterval,
-        progress: @escaping @MainActor @Sendable (TimeInterval, RecognizedAudioChunk?) -> Void
+        progress: @escaping @Sendable (TimeInterval, RecognizedAudioChunk?) async -> Void
     ) async throws -> RecognizedAudioChunk {
         let transcriber = SpeechTranscriber(
             locale: locale,
@@ -408,7 +410,7 @@ actor AppleSpeechChunkRecognizer: SpeechChunkRecognizing {
         audioURL: URL,
         locale: Locale,
         timeout: TimeInterval,
-        progress: @escaping @MainActor @Sendable (TimeInterval, RecognizedAudioChunk?) -> Void
+        progress: @escaping @Sendable (TimeInterval, RecognizedAudioChunk?) async -> Void
     ) async throws -> RecognizedAudioChunk {
         guard let recognizer = SFSpeechRecognizer(locale: locale),
               recognizer.isAvailable,
@@ -448,7 +450,7 @@ actor AppleSpeechChunkRecognizer: SpeechChunkRecognizing {
                                 version: Self.runtimeVersion
                             )
                         )
-                        Task { @MainActor in progress(elapsed, recognized) }
+                        Task { await progress(elapsed, recognized) }
                         guard result.isFinal else { return }
                         box.finish(
                             .success(recognized)
