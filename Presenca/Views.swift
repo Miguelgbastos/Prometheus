@@ -560,7 +560,7 @@ struct MeetingDetailView: View {
         let names = Dictionary(uniqueKeysWithValues: recording.speakers.map {
             ($0.id, $0.displayName.isEmpty ? $0.localLabel : $0.displayName)
         })
-        processing.liveTranscriptSegments.map {
+        return processing.liveTranscriptSegments.map {
             TranscriptEvidence(
                 startTime: $0.startTime,
                 endTime: $0.endTime,
