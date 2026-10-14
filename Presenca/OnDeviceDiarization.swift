@@ -19,6 +19,21 @@ nonisolated enum OnDeviceDiarizationError: LocalizedError, Sendable {
     }
 }
 
+/// A separação de falantes é um refinamento do texto, nunca uma condição para
+/// preservar uma transcrição que já foi concluída no iPhone.
+nonisolated enum DiarizationFallbackPolicy {
+    static func shouldCompleteTranscript(after error: Error) -> Bool {
+        !(error is CancellationError)
+    }
+
+    static func completionNotice(for error: Error) -> String {
+        if case .modelsUnavailable = error as? OnDeviceDiarizationError {
+            return "Transcrição concluída; a identificação de falantes será disponibilizada após baixar os modelos locais."
+        }
+        return "Transcrição concluída; a identificação de falantes pode ser tentada novamente depois."
+    }
+}
+
 nonisolated struct DiarizationWindowCheckpoint: Codable, Sendable, Equatable {
     let index: Int
     let segments: [DiarizationSegmentDraft]

@@ -77,6 +77,29 @@ struct PresencaTests {
         )
     }
 
+    @Test func diarizationFailureNeverDiscardsCompletedTranscription() {
+        #expect(
+            DiarizationFallbackPolicy.shouldCompleteTranscript(
+                after: OnDeviceDiarizationError.modelsUnavailable
+            )
+        )
+        #expect(
+            DiarizationFallbackPolicy.shouldCompleteTranscript(
+                after: OnDeviceDiarizationError.noSpeech
+            )
+        )
+        #expect(
+            !DiarizationFallbackPolicy.shouldCompleteTranscript(
+                after: CancellationError()
+            )
+        )
+        #expect(
+            DiarizationFallbackPolicy.completionNotice(
+                for: OnDeviceDiarizationError.modelsUnavailable
+            ).contains("baixar os modelos locais")
+        )
+    }
+
     @Test func transcriptPresentationGroupsRecognitionFragmentsIntoReadableParagraphs() {
         let evidence = [
             TranscriptEvidence(startTime: 1, endTime: 1.2, text: "Oi"),

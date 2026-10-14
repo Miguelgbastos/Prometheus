@@ -435,6 +435,7 @@ final class ProcessingCoordinator {
             in: recording,
             job: job,
             profile: job.profile,
+            includesDiarization: !recording.speakers.isEmpty,
             modelContext: modelContext
         )
         try? modelContext.save()
@@ -548,7 +549,8 @@ final class ProcessingCoordinator {
             let savedDiarization = job.diarizationCheckpointData.flatMap {
                 try? JSONDecoder().decode(DiarizationCheckpoint.self, from: $0)
             }
-            let diarization: DiarizationDraft
+            let diarization: DiarizationDraft?
+            var diarizationNotice: String?
             do {
                 diarization = try await FluidAudioDiarizationProvider().diarize(
                     audio: AudioAssetDescriptor(
@@ -569,28 +571,34 @@ final class ProcessingCoordinator {
                 )
             } catch is CancellationError {
                 throw CancellationError()
-            } catch OnDeviceDiarizationError.modelsUnavailable {
-                throw TranscriptionError.diarizationModelsUnavailable
             } catch {
-                throw TranscriptionError.diarizationFailed
+                guard DiarizationFallbackPolicy.shouldCompleteTranscript(after: error) else {
+                    throw error
+                }
+                diarization = nil
+                diarizationNotice = DiarizationFallbackPolicy.completionNotice(for: error)
             }
-            draft = TranscriptDraft(
-                languageIdentifier: draft.languageIdentifier,
-                engine: draft.engine,
-                engineVersion: draft.engineVersion,
-                text: draft.text,
-                segments: SpeakerTurnAligner.assign(
-                    transcriptSegments: draft.segments,
-                    diarizationSegments: diarization.segments
+            if let diarization {
+                draft = TranscriptDraft(
+                    languageIdentifier: draft.languageIdentifier,
+                    engine: draft.engine,
+                    engineVersion: draft.engineVersion,
+                    text: draft.text,
+                    segments: SpeakerTurnAligner.assign(
+                        transcriptSegments: draft.segments,
+                        diarizationSegments: diarization.segments
+                    )
                 )
-            )
+            }
             liveTranscriptText = draft.text
             liveTranscriptSegments = draft.segments
-            persistDetectedSpeakers(
-                from: diarization,
-                in: recording,
-                modelContext: modelContext
-            )
+            if let diarization {
+                persistDetectedSpeakers(
+                    from: diarization,
+                    in: recording,
+                    modelContext: modelContext
+                )
+            }
 
             let transcript = Transcript(
                 languageIdentifier: draft.languageIdentifier,
@@ -625,12 +633,13 @@ final class ProcessingCoordinator {
                 in: recording,
                 job: job,
                 profile: profile,
+                includesDiarization: diarization != nil,
                 modelContext: modelContext
             )
             try modelContext.save()
             transcriptionState = .completed
             transcriptionProgress = 1
-            transcriptionProgressLabel = "Transcrição concluída"
+            transcriptionProgressLabel = diarizationNotice ?? "Transcrição concluída"
         } catch is CancellationError {
             job.stateRaw = JobState.queued.rawValue
             job.completedAt = nil
@@ -740,6 +749,7 @@ final class ProcessingCoordinator {
         in recording: Recording,
         job: ProcessingJob,
         profile: ProcessingProfile,
+        includesDiarization: Bool,
         modelContext: ModelContext
     ) {
         let result = ProcessingResult(
@@ -749,7 +759,9 @@ final class ProcessingCoordinator {
         )
         result.pipelineVersion = job.pipelineVersion
         result.transcriptionEngineVersion = "\(transcript.engine) \(transcript.engineVersion)"
-        result.diarizationEngineVersion = "FluidAudio 0.14.7 • offline pyannote/WeSpeaker/VBx"
+        if includesDiarization {
+            result.diarizationEngineVersion = "FluidAudio 0.14.7 • offline pyannote/WeSpeaker/VBx"
+        }
         result.sourceTranscriptID = transcript.id
         result.job = job
         job.results.append(result)
