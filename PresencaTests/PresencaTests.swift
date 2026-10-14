@@ -450,7 +450,7 @@ struct PresencaTests {
         decoder.dateDecodingStrategy = .iso8601
         let report = try decoder.decode(CaptureBenchmarkRecorder.Report.self, from: Data(contentsOf: reportURL))
 
-        #expect(report.schemaVersion == 5)
+        #expect(report.schemaVersion == 6)
         #expect(report.sessionID == sessionID)
         #expect(report.capture.format == "AAC in MPEG-4 (.m4a)")
         #expect(report.audio.fileName == "original.m4a")
@@ -503,6 +503,7 @@ struct PresencaTests {
         let events = [
             CaptureBenchmarkRecorder.Event(occurredAt: .now, name: "enteredBackground", route: route),
             CaptureBenchmarkRecorder.Event(occurredAt: .now, name: "returnedToForeground", route: route),
+            CaptureBenchmarkRecorder.Event(occurredAt: .now, name: "routeChanged: novo dispositivo disponível", route: route),
             CaptureBenchmarkRecorder.Event(occurredAt: .now, name: "interruption: Rota de entrada removida", route: route)
         ]
 

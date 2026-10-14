@@ -308,7 +308,7 @@ final class CaptureBenchmarkRecorder {
         )
         let metrics = Self.metrics(for: samples, events: events, duration: duration)
         let report = Report(
-            schemaVersion: 5,
+            schemaVersion: 6,
             sessionID: sessionID,
             startedAt: startedAt,
             endedAt: .now,
@@ -436,7 +436,7 @@ final class CaptureBenchmarkRecorder {
             enteredBackground: names.contains("enteredBackground"),
             returnedToForeground: names.contains("returnedToForeground"),
             interruptionCount: events.filter { $0.name.hasPrefix("interruption:") }.count,
-            routeChangeCount: events.filter { $0.name.contains("Rota de entrada removida") }.count
+            routeChangeCount: events.filter { $0.name.hasPrefix("routeChanged:") }.count
         )
     }
 

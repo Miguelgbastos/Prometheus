@@ -45,6 +45,9 @@ exige ainda execuções em iPhone físico de 2/5/10 minutos e 2 horas com tela
 bloqueada, rotas e interrupções documentadas.
 
 Para cada sessão física, o relatório deve registrar rota inicial/final, entrada
-em segundo plano e retorno, e qualquer mudança de rota ou interrupção. Um caso
-só é aprovado quando a duração final do M4A e as amostras continuam coerentes
-após o evento exercitado.
+em segundo plano e retorno, e qualquer mudança de rota ou interrupção. A partir
+do schema 6, toda troca de rota durante uma gravação aparece como
+`routeChanged:` e o contador `routeChangeCount` inclui conexões e desconexões
+de Bluetooth/microfones, não apenas a remoção do dispositivo de entrada. Um
+caso só é aprovado quando a duração final do M4A e as amostras continuam
+coerentes após o evento exercitado.

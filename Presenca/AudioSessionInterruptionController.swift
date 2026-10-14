@@ -10,7 +10,7 @@ final class AudioSessionInterruptionController {
         case becameInactive
         case resumeRecommended
         case doNotResume
-        case inputRouteUnavailable
+        case routeChanged(reason: String, inputWasRemoved: Bool)
         case mediaServicesReset
     }
 
@@ -49,9 +49,12 @@ final class AudioSessionInterruptionController {
             },
             center.addObserver(forName: AVAudioSession.routeChangeNotification, object: session, queue: .main) { [weak self] notification in
                 let event: Event?
-                if let rawValue = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
-                   AVAudioSession.RouteChangeReason(rawValue: rawValue) == .oldDeviceUnavailable {
-                    event = .inputRouteUnavailable
+                if let rawValue = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt {
+                    let reason = AVAudioSession.RouteChangeReason(rawValue: rawValue)
+                    event = .routeChanged(
+                        reason: Self.routeChangeName(for: reason, rawValue: rawValue),
+                        inputWasRemoved: reason == .oldDeviceUnavailable
+                    )
                 } else {
                     event = nil
                 }
@@ -63,6 +66,24 @@ final class AudioSessionInterruptionController {
                 Task { @MainActor in self?.onEvent?(.mediaServicesReset) }
             }
         ]
+    }
+
+    nonisolated private static func routeChangeName(
+        for reason: AVAudioSession.RouteChangeReason?,
+        rawValue: UInt
+    ) -> String {
+        switch reason {
+        case .unknown: "desconhecida"
+        case .newDeviceAvailable: "novo dispositivo disponível"
+        case .oldDeviceUnavailable: "dispositivo anterior removido"
+        case .categoryChange: "categoria de áudio alterada"
+        case .override: "rota substituída"
+        case .wakeFromSleep: "retorno do repouso"
+        case .noSuitableRouteForCategory: "sem rota adequada para a categoria"
+        case .routeConfigurationChange: "configuração de rota alterada"
+        case nil: "motivo de rota \(rawValue)"
+        @unknown default: "motivo de rota \(rawValue)"
+        }
     }
 
     func stop() {
