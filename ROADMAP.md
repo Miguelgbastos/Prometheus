@@ -79,9 +79,13 @@ abaixo registra apenas métricas de verificação, sem áudio ou transcrição.
   2.567.058 bytes, microfone interno, sem interrupções, estado térmico
   nominal. A rota teve uma atualização de categoria de áudio, sem troca de
   entrada.
+- 14 de outubro de 2026 — cenário de 10 minutos aprovado: 610,92 s de
+  AAC/M4A, 5.092.883 bytes, microfone interno, sem interrupções, estado
+  térmico nominal. A rota teve uma atualização de categoria de áudio, sem
+  troca de entrada.
 
-Ainda faltam os cenários de 10 minutos e de 2 horas com a tela bloqueada,
-incluindo a evidência de rota Bluetooth e recuperação.
+Ainda falta o cenário de 2 horas com a tela bloqueada, incluindo a evidência
+de rota Bluetooth e recuperação.
 
 ## Próximo após a instrumentação do Gate A
 
