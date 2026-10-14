@@ -66,6 +66,9 @@ Já implementado e validado por testes automatizados no aparelho:
 - recuperação de job interrompido com o mesmo limite de três novas tentativas
   automáticas das demais falhas; isso impede ciclos infinitos depois de o
   sistema encerrar o app, sem apagar o checkpoint;
+- a solicitação de processamento em segundo plano agora reflete a agenda
+  escolhida: automático não exige carregador, enquanto as opções de
+  carregamento e Wi‑Fi mantêm as condições selecionadas;
 - diarização opcional, resultados versionados e análise local estruturada em
   chunks, sem descartar a transcrição se a diarização não estiver disponível.
 

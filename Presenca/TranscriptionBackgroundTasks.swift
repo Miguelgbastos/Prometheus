@@ -6,7 +6,41 @@ nonisolated enum BackgroundTranscriptionPolicy {
     static let processingIdentifier = "com.miguelbastos.presenca.mvp.transcription.processing"
     static let continuedPrefix = "com.miguelbastos.presenca.mvp.transcription.continued"
     static let continuedWildcard = "\(continuedPrefix).*"
-    static let automaticRequiresExternalPower = true
+
+    struct AutomaticRequestRequirements: Equatable, Sendable {
+        let requiresExternalPower: Bool
+        let requiresNetworkConnectivity: Bool
+    }
+
+    /// A solicitação ao sistema deve refletir a agenda escolhida. A
+    /// transcrição é local, portanto a agenda automática nunca exige rede;
+    /// Wi-Fi só é uma condição quando o próprio usuário a seleciona.
+    static func automaticRequirements(
+        for schedule: ProcessingSchedule
+    ) -> AutomaticRequestRequirements {
+        switch schedule {
+        case .automatic:
+            AutomaticRequestRequirements(
+                requiresExternalPower: false,
+                requiresNetworkConnectivity: false
+            )
+        case .whenCharging:
+            AutomaticRequestRequirements(
+                requiresExternalPower: true,
+                requiresNetworkConnectivity: false
+            )
+        case .wifiAndCharging:
+            AutomaticRequestRequirements(
+                requiresExternalPower: true,
+                requiresNetworkConnectivity: true
+            )
+        case .manual:
+            AutomaticRequestRequirements(
+                requiresExternalPower: false,
+                requiresNetworkConnectivity: false
+            )
+        }
+    }
 
     static func continuedIdentifier(recordingID: UUID) -> String {
         "\(continuedPrefix).\(recordingID.uuidString)"
@@ -85,7 +119,7 @@ final class TranscriptionBackgroundTaskManager {
                 if !recording.processingJobs.contains(where: { $0.state == .completed }),
                    (recording.processingJobs.last?.lastErrorRetryable ?? false),
                    schedule != .manual {
-                    self?.scheduleAutomaticProcessing()
+                    self?.scheduleAutomaticProcessing(for: schedule)
                 }
                 return !Task.isCancelled
                     && recording.processingJobs.contains { $0.state == .completed }
@@ -117,7 +151,7 @@ final class TranscriptionBackgroundTaskManager {
                 }
             }
             if hasRemainingWork && schedule != .manual {
-                self?.scheduleAutomaticProcessing()
+                self?.scheduleAutomaticProcessing(for: schedule)
             }
             return !Task.isCancelled
         }
@@ -132,13 +166,14 @@ final class TranscriptionBackgroundTaskManager {
         }
     }
 
-    func scheduleAutomaticProcessing() {
+    func scheduleAutomaticProcessing(for schedule: ProcessingSchedule) {
         guard !automaticRequestPending else { return }
         let request = BGProcessingTaskRequest(
             identifier: BackgroundTranscriptionPolicy.processingIdentifier
         )
-        request.requiresExternalPower = BackgroundTranscriptionPolicy.automaticRequiresExternalPower
-        request.requiresNetworkConnectivity = false
+        let requirements = BackgroundTranscriptionPolicy.automaticRequirements(for: schedule)
+        request.requiresExternalPower = requirements.requiresExternalPower
+        request.requiresNetworkConnectivity = requirements.requiresNetworkConnectivity
         request.earliestBeginDate = Date(timeIntervalSinceNow: 60)
         automaticRequestPending = true
 

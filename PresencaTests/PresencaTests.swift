@@ -52,6 +52,15 @@ struct PresencaTests {
         ))
     }
 
+    @Test func backgroundRequestMatchesTheSelectedProcessingSchedule() {
+        #expect(BackgroundTranscriptionPolicy.automaticRequirements(for: .automatic)
+            == .init(requiresExternalPower: false, requiresNetworkConnectivity: false))
+        #expect(BackgroundTranscriptionPolicy.automaticRequirements(for: .whenCharging)
+            == .init(requiresExternalPower: true, requiresNetworkConnectivity: false))
+        #expect(BackgroundTranscriptionPolicy.automaticRequirements(for: .wifiAndCharging)
+            == .init(requiresExternalPower: true, requiresNetworkConnectivity: true))
+    }
+
     @Test func processingProfilesKeepTheirStoredValues() {
         #expect(ProcessingProfile(rawValue: "efficient") == .efficient)
         #expect(ProcessingProfile(rawValue: "balanced") == .balanced)

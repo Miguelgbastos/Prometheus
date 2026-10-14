@@ -63,7 +63,9 @@ struct ContentView: View {
                    $0.state != .completed && $0.state != .waitingForMac
                }
            }) {
-            TranscriptionBackgroundTaskManager.shared.scheduleAutomaticProcessing()
+            TranscriptionBackgroundTaskManager.shared.scheduleAutomaticProcessing(
+                for: processingPolicy.schedule
+            )
         }
         await processing.runPendingWork(
             recordings: recordings,
