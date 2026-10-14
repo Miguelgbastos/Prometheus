@@ -20,7 +20,7 @@ processamento local antes de sincronização ou integrações.
   Privacidade.
 - Documentação de arquitetura, fluxo de dados, privacidade, testes e ADRs.
 
-## Em execução — Gate A: confiabilidade de áudio
+## Encerrado por aceite do produto — Gate A: confiabilidade de áudio
 
 O caminho de captura validado no iPhone usa `AVAudioRecorder` com AAC em um
 arquivo `.m4a` contínuo, com o modo de áudio apropriado em segundo plano,
@@ -28,9 +28,7 @@ pausa/retomada, diário de recuperação e preservação do original. A tentativ
 anterior com tap de `AVAudioEngine` produziu áudio silencioso no aparelho e
 permanece fora do caminho de produto até haver evidência contrária.
 
-Ainda falta o benchmark reprodutível de 2 horas em device físico, com tela
-bloqueada, interrupções, Bluetooth/rota, bateria, thermal e recuperação. Os
-cenários de 2, 5 e 10 minutos já foram verificados. O argumento de lançamento
+Os cenários de 2, 5 e 10 minutos já foram verificados. O argumento de lançamento
 `-captureBenchmark` produz um relatório JSON local do M4A (configuração,
 duração, tamanho final, recursos e eventos), sem alterar a biblioteca ou o
 áudio. Nenhum pipeline de IA entra no caminho de gravação.
@@ -96,19 +94,21 @@ abaixo registra apenas métricas de verificação, sem áudio ou transcrição.
   térmico nominal. A rota teve uma atualização de categoria de áudio, sem
   troca de entrada.
 
-O cenário de 2 horas com a tela bloqueada foi adiado por decisão do usuário.
-Ele não foi executado e não conta como evidência do Gate A. Quando retomado,
-deve incluir evidência de rota Bluetooth e recuperação.
+O cenário de 2 horas com a tela bloqueada não foi executado. Em 14 de outubro
+de 2026, o usuário autorizou o encerramento operacional do Gate A com a
+evidência disponível para que o desenvolvimento prossiga. Isso **não** declara
+que o benchmark de duas horas passou e não substitui sua evidência física. Se
+for retomado, deve incluir rota Bluetooth e recuperação.
 
-## Próximo após a instrumentação do Gate A
+## Acompanhamento de confiabilidade da captura
 
-- Executar e registrar os benchmarks físicos antes de declarar o Gate A
-  concluído.
+- Executar e registrar o benchmark físico de duas horas antes de uma
+  certificação de confiabilidade para reuniões longas.
 - Manter a transcrição fora do caminho de gravação. Ela prepara os assets de
   idioma gerenciados pelo sistema com `AssetInventory` e só inicia depois que o
   arquivo original foi fechado e salvo.
-- Não expandir diarização, CloudKit, webhooks, StoreKit ou BYOAI antes de os
-  benchmarks físicos de captura terem evidência suficiente.
+- Não introduzir CloudKit, webhooks, StoreKit ou BYOAI sem uma entrega e
+  consentimento explícitos.
 
 ## Após os dois gates
 

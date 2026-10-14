@@ -163,6 +163,23 @@ struct ChunkedTranscriptionTests {
         )
     }
 
+    @Test func legacyDiarizationCheckpointDoesNotSkipAnIncompleteWindow() throws {
+        let legacyData = Data("""
+        {
+          "version": 1,
+          "audioDuration": 600,
+          "expectedSpeakerCount": null,
+          "windows": [{ "index": 0, "segments": [] }],
+          "speakerProfiles": {},
+          "nextSpeakerIndex": 0
+        }
+        """.utf8)
+        let legacy = try JSONDecoder().decode(DiarizationCheckpoint.self, from: legacyData)
+
+        #expect(!legacy.isCompatible(audioDuration: 600, expectedSpeakerCount: nil))
+        #expect(DiarizationCheckpoint.currentVersion == 2)
+    }
+
     @Test func diarizationProgressIsMonotonicAndThrottled() {
         #expect(DiarizationProgressPolicy.next(
             last: 0.5,

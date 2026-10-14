@@ -138,6 +138,11 @@ struct PresencaTests {
             )
         )
         #expect(
+            DiarizationFallbackPolicy.shouldCompleteTranscript(
+                after: OnDeviceDiarizationError.unavailable
+            )
+        )
+        #expect(
             !DiarizationFallbackPolicy.shouldCompleteTranscript(
                 after: CancellationError()
             )

@@ -40,7 +40,10 @@ nonisolated struct DiarizationWindowCheckpoint: Codable, Sendable, Equatable {
 }
 
 nonisolated struct DiarizationCheckpoint: Codable, Sendable, Equatable {
-    static let currentVersion = 1
+    // A versão 1 podia registrar uma janela que falhou como se estivesse
+    // concluída, usando uma lista vazia de turns. Invalidamos esse checkpoint
+    // para que uma nova tentativa nunca pule uma janela incompleta.
+    static let currentVersion = 2
 
     let version: Int
     let audioDuration: TimeInterval
@@ -197,12 +200,12 @@ actor FluidAudioDiarizationProvider: DiarizationProvider {
                 throw CancellationError()
             } catch {
                 await materializer.remove(prepared)
-                state.windows.append(
-                    DiarizationWindowCheckpoint(index: window.index, segments: [])
-                )
-                state.windows.sort { $0.index < $1.index }
-                try await windowCompleted(state)
-                continue
+                // `state` contém somente as janelas que chegaram a produzir
+                // um resultado. Como cada uma já foi persistida pelo callback,
+                // uma tentativa posterior pode retomar daqui. Não escrever a
+                // janela atual como vazia: isso a faria parecer concluída e
+                // impediria que ela fosse refeita.
+                throw OnDeviceDiarizationError.unavailable
             }
             await materializer.remove(prepared)
             try Task.checkCancellation()
