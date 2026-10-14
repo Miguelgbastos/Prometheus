@@ -591,7 +591,7 @@ struct ChunkedTranscriptionTests {
         #expect(gate.acquire())
     }
 
-    @Test func backgroundPoliciesUsePermittedIdentifiersAndExternalPower() {
+    @Test func backgroundPoliciesUsePermittedIdentifiersAndScheduleRequirements() {
         let id = BackgroundTranscriptionPolicy.continuedIdentifier(
             recordingID: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
         )
@@ -601,7 +601,14 @@ struct ChunkedTranscriptionTests {
             BackgroundTranscriptionPolicy.continuedWildcard
                 == "com.miguelbastos.presenca.mvp.transcription.continued.*"
         )
-        #expect(BackgroundTranscriptionPolicy.automaticRequiresExternalPower)
+        #expect(
+            BackgroundTranscriptionPolicy.automaticRequirements(for: .automatic)
+                .requiresExternalPower == false
+        )
+        #expect(
+            BackgroundTranscriptionPolicy.automaticRequirements(for: .whenCharging)
+                .requiresExternalPower
+        )
     }
 
     @Test func launchCleanupRemovesOrphanedTranscriptionFiles() throws {
