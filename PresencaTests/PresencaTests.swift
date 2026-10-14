@@ -18,6 +18,24 @@ struct PresencaTests {
         #expect(RecordingPolicy.fallbackDate(from: reference) == reference.addingTimeInterval(30 * 60))
     }
 
+    @Test func processingWatchdogIsBoundedAndExpiresAtTheDeadline() {
+        #expect(ProcessingJobWatchdogPolicy.timeout(forAudioDuration: 0) == 5 * 60)
+        #expect(ProcessingJobWatchdogPolicy.timeout(forAudioDuration: 10 * 60) == 10 * 60)
+        #expect(ProcessingJobWatchdogPolicy.timeout(forAudioDuration: 4 * 60 * 60) == 20 * 60)
+
+        let startedAt = Date(timeIntervalSince1970: 1_000)
+        #expect(!ProcessingJobWatchdogPolicy.hasExpired(
+            startedAt: startedAt,
+            audioDuration: 10 * 60,
+            now: startedAt.addingTimeInterval(10 * 60 - 1)
+        ))
+        #expect(ProcessingJobWatchdogPolicy.hasExpired(
+            startedAt: startedAt,
+            audioDuration: 10 * 60,
+            now: startedAt.addingTimeInterval(10 * 60)
+        ))
+    }
+
     @Test func processingProfilesKeepTheirStoredValues() {
         #expect(ProcessingProfile(rawValue: "efficient") == .efficient)
         #expect(ProcessingProfile(rawValue: "balanced") == .balanced)

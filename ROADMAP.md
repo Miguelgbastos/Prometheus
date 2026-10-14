@@ -28,12 +28,12 @@ pausa/retomada, diário de recuperação e preservação do original. A tentativ
 anterior com tap de `AVAudioEngine` produziu áudio silencioso no aparelho e
 permanece fora do caminho de produto até haver evidência contrária.
 
-Ainda faltam benchmarks reprodutíveis de 2/5/10 minutos e 2 horas em device
-físico, com tela bloqueada, interrupções, Bluetooth/rota, bateria, thermal e
-recuperação. O argumento de lançamento `-captureBenchmark` produz um relatório
-JSON local do M4A (configuração, duração, tamanho final, recursos e eventos),
-sem alterar a biblioteca ou o áudio. Nenhum pipeline de IA entra no caminho de
-gravação.
+Ainda falta o benchmark reprodutível de 2 horas em device físico, com tela
+bloqueada, interrupções, Bluetooth/rota, bateria, thermal e recuperação. Os
+cenários de 2, 5 e 10 minutos já foram verificados. O argumento de lançamento
+`-captureBenchmark` produz um relatório JSON local do M4A (configuração,
+duração, tamanho final, recursos e eventos), sem alterar a biblioteca ou o
+áudio. Nenhum pipeline de IA entra no caminho de gravação.
 
 O relatório agora calcula a duração total e o maior intervalo contínuo em
 segundo plano pelos eventos do ciclo de vida. O cenário de duas horas só passa
@@ -60,6 +60,9 @@ Já implementado e validado por testes automatizados no aparelho:
 - preservação dos trechos concluídos após uma falha; uma reunião não pode ser
   marcada como transcrita se qualquer trecho não silencioso ficou pendente;
 - nova tentativa manual que reinicia somente os trechos pendentes;
+- watchdog do job inteiro, com prazo proporcional entre cinco e vinte minutos;
+  se uma preparação de recursos ou etapa opcional travar, o checkpoint é
+  preservado e a tentativa volta como recuperável em vez de permanecer ativa;
 - diarização opcional, resultados versionados e análise local estruturada em
   chunks, sem descartar a transcrição se a diarização não estiver disponível.
 
@@ -84,8 +87,9 @@ abaixo registra apenas métricas de verificação, sem áudio ou transcrição.
   térmico nominal. A rota teve uma atualização de categoria de áudio, sem
   troca de entrada.
 
-Ainda falta o cenário de 2 horas com a tela bloqueada, incluindo a evidência
-de rota Bluetooth e recuperação.
+O cenário de 2 horas com a tela bloqueada foi adiado por decisão do usuário.
+Ele não foi executado e não conta como evidência do Gate A. Quando retomado,
+deve incluir evidência de rota Bluetooth e recuperação.
 
 ## Próximo após a instrumentação do Gate A
 

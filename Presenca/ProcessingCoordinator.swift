@@ -2,7 +2,28 @@ import Foundation
 import SwiftData
 
 nonisolated enum TranscriptionPipelineVersion {
-    static let current = "6"
+    static let current = "7"
+}
+
+/// Limite do job inteiro, complementar ao limite de cada trecho do
+/// reconhecedor. Ele evita que uma preparação de assets ou uma etapa opcional
+/// de falantes deixe a reunião em "Processando" indefinidamente.
+nonisolated enum ProcessingJobWatchdogPolicy {
+    static let minimum: TimeInterval = 5 * 60
+    static let maximum: TimeInterval = 20 * 60
+
+    static func timeout(forAudioDuration duration: TimeInterval) -> TimeInterval {
+        let sanitizedDuration = duration.isFinite ? max(0, duration) : 0
+        return min(maximum, max(minimum, sanitizedDuration))
+    }
+
+    static func hasExpired(
+        startedAt: Date,
+        audioDuration: TimeInterval,
+        now: Date = .now
+    ) -> Bool {
+        now.timeIntervalSince(startedAt) >= timeout(forAudioDuration: audioDuration)
+    }
 }
 
 nonisolated enum ProcessingJobResumePolicy {
@@ -512,6 +533,24 @@ final class ProcessingCoordinator {
         job.lastErrorRetryable = nil
         if job.modelContext == nil { modelContext.insert(job) }
         try? modelContext.save()
+        let watchdogTask = Task { @MainActor [weak self, weak job] in
+            do {
+                try await Task.sleep(for: .seconds(
+                    ProcessingJobWatchdogPolicy.timeout(
+                        forAudioDuration: recording.duration
+                    )
+                ))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, let self, let job else { return }
+            self.expireProcessingJobIfNeeded(
+                job,
+                recording: recording,
+                in: modelContext
+            )
+        }
+        defer { watchdogTask.cancel() }
         let callbackSink = TranscriptionCallbackSink(
             coordinator: self,
             job: job,
@@ -551,6 +590,9 @@ final class ProcessingCoordinator {
                     await callbackSink.liveResult(partial)
                 }
             )
+            guard job.state == .processing else {
+                throw TranscriptionError.timedOut
+            }
 
             let savedDiarization = job.diarizationCheckpointData.flatMap {
                 try? JSONDecoder().decode(DiarizationCheckpoint.self, from: $0)
@@ -583,6 +625,9 @@ final class ProcessingCoordinator {
                 }
                 diarization = nil
                 diarizationNotice = DiarizationFallbackPolicy.completionNotice(for: error)
+            }
+            guard job.state == .processing else {
+                throw TranscriptionError.timedOut
             }
             if let diarization {
                 draft = TranscriptDraft(
@@ -672,6 +717,28 @@ final class ProcessingCoordinator {
             transcriptionProgress = 0
             transcriptionProgressLabel = ""
         }
+    }
+
+    private func expireProcessingJobIfNeeded(
+        _ job: ProcessingJob,
+        recording: Recording,
+        in modelContext: ModelContext
+    ) {
+        guard job.state == .processing,
+              let startedAt = job.startedAt,
+              ProcessingJobWatchdogPolicy.hasExpired(
+                  startedAt: startedAt,
+                  audioDuration: recording.duration
+              ) else { return }
+        let message = TranscriptionError.timedOut.localizedDescription
+        job.stateRaw = JobState.failed.rawValue
+        job.completedAt = .now
+        job.lastErrorMessage = message
+        job.lastErrorRetryable = true
+        try? modelContext.save()
+        guard liveRecordingID == recording.id else { return }
+        transcriptionState = .failed(message)
+        transcriptionProgressLabel = ""
     }
 
     fileprivate func applyTranscriptionProgress(
