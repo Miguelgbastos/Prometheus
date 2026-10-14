@@ -45,7 +45,11 @@ struct ContentView: View {
     private func recoverAndResumePendingProcessing() async {
         guard !AppRuntime.isRunningTests else { return }
         resources.refresh()
-        await capabilities.refresh(preferredLocale: selectedTranscriptionLocale)
+        // Mantém o idioma pronto antes de haver uma reunião para processar.
+        // Isso evita que o primeiro job dependa de o usuário abrir Ajustes.
+        await capabilities.prepareSpeechAssets(
+            preferredLocale: selectedTranscriptionLocale
+        )
 
         for recording in recordings {
             _ = RecordingFileManager.reconcileAudioLocation(for: recording, in: modelContext)

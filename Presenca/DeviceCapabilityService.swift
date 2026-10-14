@@ -93,7 +93,9 @@ final class DeviceCapabilityService {
         let transcriber = SpeechTranscriber(locale: locale, preset: .timeIndexedTranscriptionWithAlternatives)
         resolvedSpeechLocaleIdentifier = locale.identifier(.bcp47)
         switch await AssetInventory.status(forModules: [transcriber]) {
-        case .installed: speechAssetStatus = .installed
+        case .installed:
+            speechAssetStatus = .installed
+            speechAssetPreparationError = nil
         case .downloading: speechAssetStatus = .downloading
         case .supported: speechAssetStatus = .availableForDownload
         case .unsupported: speechAssetStatus = .unsupportedLocale
