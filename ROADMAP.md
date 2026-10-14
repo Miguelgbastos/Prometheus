@@ -35,6 +35,12 @@ JSON local do M4A (configuração, duração, tamanho final, recursos e eventos)
 sem alterar a biblioteca ou o áudio. Nenhum pipeline de IA entra no caminho de
 gravação.
 
+O relatório agora calcula a duração total e o maior intervalo contínuo em
+segundo plano pelos eventos do ciclo de vida. O cenário de duas horas só passa
+se houver um intervalo com a tela bloqueada de praticamente toda a duração
+planejada (tolerância de dois minutos), evitando aprovar uma ida rápida ao
+segundo plano como evidência de captura longa.
+
 ### Exceção de execução autorizada
 
 O desenvolvimento dos componentes locais posteriores foi autorizado antes de

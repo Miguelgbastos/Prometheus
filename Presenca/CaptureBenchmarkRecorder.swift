@@ -168,6 +168,11 @@ final class CaptureBenchmarkRecorder {
         let peakResidentMemoryBytes: Int64
         let enteredBackground: Bool
         let returnedToForeground: Bool
+        /// Soma dos intervalos completos em segundo plano. O timer pode ser
+        /// suspenso com a tela bloqueada, então os eventos são a evidência.
+        let totalBackgroundDuration: TimeInterval
+        /// Maior intervalo contínuo em segundo plano, usado no cenário longo.
+        let longestBackgroundDuration: TimeInterval
         let interruptionCount: Int
         let routeChangeCount: Int
     }
@@ -308,7 +313,7 @@ final class CaptureBenchmarkRecorder {
         )
         let metrics = Self.metrics(for: samples, events: events, duration: duration)
         let report = Report(
-            schemaVersion: 6,
+            schemaVersion: 7,
             sessionID: sessionID,
             startedAt: startedAt,
             endedAt: .now,
@@ -421,6 +426,7 @@ final class CaptureBenchmarkRecorder {
         let cpuValues = samples.map(\.processCPUPercent)
         let memoryValues = samples.map(\.processResidentMemoryBytes)
         let names = Set(events.map(\.name))
+        let backgroundIntervals = backgroundIntervals(in: events)
 
         return Metrics(
             batteryStart: batteryStart,
@@ -435,6 +441,8 @@ final class CaptureBenchmarkRecorder {
             peakResidentMemoryBytes: memoryValues.max() ?? 0,
             enteredBackground: names.contains("enteredBackground"),
             returnedToForeground: names.contains("returnedToForeground"),
+            totalBackgroundDuration: backgroundIntervals.reduce(0, +),
+            longestBackgroundDuration: backgroundIntervals.max() ?? 0,
             interruptionCount: events.filter { $0.name.hasPrefix("interruption:") }.count,
             routeChangeCount: events.filter { $0.name.hasPrefix("routeChanged:") }.count
         )
@@ -464,6 +472,11 @@ final class CaptureBenchmarkRecorder {
            (!metrics.enteredBackground || !metrics.returnedToForeground) {
             unmetCriteria.append("O cenário exige entrada e retorno do segundo plano.")
         }
+        if scenario.requiresBackgroundRoundTrip,
+           let minimumDuration = scenario.minimumDuration,
+           metrics.longestBackgroundDuration + 120 < minimumDuration {
+            unmetCriteria.append("A tela bloqueada não permaneceu ativa pelo tempo exigido do cenário.")
+        }
         if metrics.highestThermalState == "critical" {
             unmetCriteria.append("O aparelho atingiu estado térmico crítico.")
         }
@@ -492,6 +505,22 @@ final class CaptureBenchmarkRecorder {
         case "critical": 3
         default: -1
         }
+    }
+
+    /// Pareia apenas eventos completos. Se o app for encerrado em segundo
+    /// plano, o checkpoint permanece disponível, mas não aprova o cenário.
+    nonisolated private static func backgroundIntervals(in events: [Event]) -> [TimeInterval] {
+        var enteredAt: Date?
+        var intervals: [TimeInterval] = []
+        for event in events.sorted(by: { $0.occurredAt < $1.occurredAt }) {
+            if event.name == "enteredBackground", enteredAt == nil {
+                enteredAt = event.occurredAt
+            } else if event.name == "returnedToForeground", let start = enteredAt {
+                intervals.append(max(0, event.occurredAt.timeIntervalSince(start)))
+                enteredAt = nil
+            }
+        }
+        return intervals
     }
 
     nonisolated private static func hardwareIdentifier() -> String {

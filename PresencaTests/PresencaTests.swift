@@ -583,7 +583,7 @@ struct PresencaTests {
         decoder.dateDecodingStrategy = .iso8601
         let report = try decoder.decode(CaptureBenchmarkRecorder.Report.self, from: Data(contentsOf: reportURL))
 
-        #expect(report.schemaVersion == 6)
+        #expect(report.schemaVersion == 7)
         #expect(report.sessionID == sessionID)
         #expect(report.capture.format == "AAC in MPEG-4 (.m4a)")
         #expect(report.audio.fileName == "original.m4a")
@@ -597,6 +597,8 @@ struct PresencaTests {
         #expect(report.events.map(\.name) == ["recordingStarted", "interruption: Teste de rota", "recordingStopped"])
         #expect(!report.environment.deviceModelIdentifier.isEmpty)
         #expect(report.metrics.interruptionCount == 1)
+        #expect(report.metrics.totalBackgroundDuration == 0)
+        #expect(report.metrics.longestBackgroundDuration == 0)
         #expect(report.metrics.peakResidentMemoryBytes >= report.metrics.averageResidentMemoryBytes)
         #expect(report.scenario == .adHoc)
         #expect(report.assessment.outcome == .captured)
@@ -634,10 +636,12 @@ struct PresencaTests {
             )
         ]
         let events = [
-            CaptureBenchmarkRecorder.Event(occurredAt: .now, name: "enteredBackground", route: route),
-            CaptureBenchmarkRecorder.Event(occurredAt: .now, name: "returnedToForeground", route: route),
-            CaptureBenchmarkRecorder.Event(occurredAt: .now, name: "routeChanged: novo dispositivo disponível", route: route),
-            CaptureBenchmarkRecorder.Event(occurredAt: .now, name: "interruption: Rota de entrada removida", route: route)
+            CaptureBenchmarkRecorder.Event(occurredAt: Date(timeIntervalSince1970: 1_100), name: "enteredBackground", route: route),
+            CaptureBenchmarkRecorder.Event(occurredAt: Date(timeIntervalSince1970: 1_300), name: "returnedToForeground", route: route),
+            CaptureBenchmarkRecorder.Event(occurredAt: Date(timeIntervalSince1970: 1_400), name: "enteredBackground", route: route),
+            CaptureBenchmarkRecorder.Event(occurredAt: Date(timeIntervalSince1970: 1_450), name: "returnedToForeground", route: route),
+            CaptureBenchmarkRecorder.Event(occurredAt: Date(timeIntervalSince1970: 1_460), name: "routeChanged: novo dispositivo disponível", route: route),
+            CaptureBenchmarkRecorder.Event(occurredAt: Date(timeIntervalSince1970: 1_470), name: "interruption: Rota de entrada removida", route: route)
         ]
 
         let metrics = CaptureBenchmarkRecorder.metrics(for: samples, events: events, duration: 3_600)
@@ -652,6 +656,8 @@ struct PresencaTests {
         #expect(metrics.peakResidentMemoryBytes == 180)
         #expect(metrics.enteredBackground)
         #expect(metrics.returnedToForeground)
+        #expect(metrics.totalBackgroundDuration == 250)
+        #expect(metrics.longestBackgroundDuration == 200)
         #expect(metrics.interruptionCount == 1)
         #expect(metrics.routeChangeCount == 1)
     }
@@ -693,6 +699,40 @@ struct PresencaTests {
         let lockedAssessment = CaptureBenchmarkRecorder.assessment(for: .twoHoursLocked, audio: audio, samples: samples, metrics: metrics)
         #expect(lockedAssessment.outcome == .incomplete)
         #expect(lockedAssessment.unmetCriteria.contains("O cenário exige entrada e retorno do segundo plano."))
+
+        let longSamples = [
+            CaptureBenchmarkRecorder.Sample(
+                capturedAt: Date(timeIntervalSince1970: 1_000),
+                recordedDuration: 0,
+                batteryLevel: 0.8,
+                thermalState: "nominal",
+                freeStorage: 100,
+                lowPowerModeEnabled: false,
+                processResidentMemoryBytes: 100,
+                processCPUPercent: 1,
+                audioRoute: route
+            ),
+            CaptureBenchmarkRecorder.Sample(
+                capturedAt: Date(timeIntervalSince1970: 8_200),
+                recordedDuration: 7_200,
+                batteryLevel: 0.7,
+                thermalState: "fair",
+                freeStorage: 90,
+                lowPowerModeEnabled: false,
+                processResidentMemoryBytes: 120,
+                processCPUPercent: 2,
+                audioRoute: route
+            )
+        ]
+        let lockedEvents = [
+            CaptureBenchmarkRecorder.Event(occurredAt: Date(timeIntervalSince1970: 1_060), name: "enteredBackground", route: route),
+            CaptureBenchmarkRecorder.Event(occurredAt: Date(timeIntervalSince1970: 8_140), name: "returnedToForeground", route: route)
+        ]
+        let longMetrics = CaptureBenchmarkRecorder.metrics(for: longSamples, events: lockedEvents, duration: 7_200)
+        let longAudio = CaptureBenchmarkRecorder.AudioSummary(fileName: "capture.m4a", duration: 7_200, fileSizeBytes: 1)
+
+        #expect(longMetrics.longestBackgroundDuration == 7_080)
+        #expect(CaptureBenchmarkRecorder.assessment(for: .twoHoursLocked, audio: longAudio, samples: longSamples, metrics: longMetrics).outcome == .passed)
     }
 
     @Test @MainActor func transcriptSegmentsPreserveEvidenceTiming() {
