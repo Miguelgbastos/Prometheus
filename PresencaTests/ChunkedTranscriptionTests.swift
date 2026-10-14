@@ -466,6 +466,7 @@ struct ChunkedTranscriptionTests {
         )
         checkpoint.chunks[1].attempts = 4
         checkpoint.chunks[1].lastErrorMessage = "Serviço interrompido"
+        checkpoint.chunks[1].lastFailureDiagnostic = .speechServiceInterrupted
         checkpoint.chunks[1].lastErrorRetryable = true
 
         let didReset = checkpoint.resetIncompleteChunksForManualRetry()
@@ -474,6 +475,7 @@ struct ChunkedTranscriptionTests {
         #expect(checkpoint.chunks[1].result == nil)
         #expect(checkpoint.chunks[1].attempts == 0)
         #expect(checkpoint.chunks[1].lastErrorMessage == nil)
+        #expect(checkpoint.chunks[1].lastFailureDiagnostic == nil)
         #expect(checkpoint.chunks[1].lastErrorRetryable == nil)
     }
 
@@ -529,6 +531,14 @@ struct ChunkedTranscriptionTests {
         #expect(message.contains("interrompido"))
         #expect(!message.contains("kAFAssistantErrorDomain"))
         #expect(!message.contains("1107"))
+    }
+
+    @Test func failureDiagnosticsAreStableAndContainNoRawAppleError() {
+        let interrupted = NSError(domain: "kAFAssistantErrorDomain", code: 1107)
+        let unexpected = NSError(domain: "kAFAssistantErrorDomain", code: 9999)
+
+        #expect(TranscriptionErrorMapper.diagnostic(for: interrupted) == .speechServiceInterrupted)
+        #expect(TranscriptionErrorMapper.diagnostic(for: unexpected) == .unexpectedAppleSpeechFailure)
     }
 
     @Test func missingDiarizationModelsRequestWiFiAndRemainRetryable() {

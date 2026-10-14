@@ -100,6 +100,10 @@ nonisolated struct TranscriptionChunkCheckpoint: Codable, Sendable, Equatable {
     let chunk: TranscriptionChunk
     var attempts: Int
     var lastErrorMessage: String?
+    /// Categoria estável, sem texto cru do sistema nem conteúdo do áudio. Ela
+    /// permite diagnosticar uma falha posterior sem comprometer a privacidade
+    /// do checkpoint local.
+    var lastFailureDiagnostic: TranscriptionFailureDiagnostic?
     /// Mantém a natureza da última falha sem confundi-la com um trecho
     /// silencioso, que é o único caso válido de resultado vazio.
     var lastErrorRetryable: Bool?
@@ -154,6 +158,7 @@ nonisolated struct TranscriptionCheckpoint: Codable, Sendable, Equatable {
                 chunk: $0,
                 attempts: 0,
                 lastErrorMessage: nil,
+                lastFailureDiagnostic: nil,
                 lastErrorRetryable: nil,
                 result: nil
             )
@@ -175,6 +180,7 @@ nonisolated struct TranscriptionCheckpoint: Codable, Sendable, Equatable {
         for position in chunks.indices where !chunks[position].isCompleted {
             chunks[position].attempts = 0
             chunks[position].lastErrorMessage = nil
+            chunks[position].lastFailureDiagnostic = nil
             chunks[position].lastErrorRetryable = nil
             changed = true
         }
@@ -193,6 +199,21 @@ nonisolated enum SpeechFailureDisposition: Sendable {
     case silent
     case retryable(TranscriptionError)
     case fatal(TranscriptionError)
+}
+
+/// Identificadores persistidos somente no checkpoint local. Deliberadamente
+/// não incluem domínio, código ou descrição crua de `NSError`, que podem mudar
+/// entre versões do iOS e não ajudam quem está usando o app.
+nonisolated enum TranscriptionFailureDiagnostic: String, Codable, Sendable, Equatable {
+    case authorizationDenied
+    case assetsNotReady
+    case audioUnreadable
+    case insufficientContent
+    case recognitionUnavailable
+    case speechServiceInterrupted
+    case timedOut
+    case unexpectedAppleSpeechFailure
+    case unknown
 }
 
 nonisolated enum TranscriptionErrorMapper {
@@ -232,6 +253,38 @@ nonisolated enum TranscriptionErrorMapper {
         }
         if case .retryable = disposition(for: error) { return true }
         return false
+    }
+
+    static func diagnostic(for error: Error) -> TranscriptionFailureDiagnostic {
+        if let transcriptionError = error as? TranscriptionError {
+            switch transcriptionError {
+            case .authorizationDenied:
+                return .authorizationDenied
+            case .assetsNotReady, .unsupportedLocale:
+                return .assetsNotReady
+            case .unreadableAudio:
+                return .audioUnreadable
+            case .insufficientContent:
+                return .insufficientContent
+            case .unavailable:
+                return .recognitionUnavailable
+            case .serviceInterrupted, .diarizationFailed, .diarizationModelsUnavailable:
+                return .speechServiceInterrupted
+            case .timedOut:
+                return .timedOut
+            case .recognitionFailed, .chunkFailed:
+                return .unexpectedAppleSpeechFailure
+            }
+        }
+
+        let nsError = error as NSError
+        if nsError.domain == "kAFAssistantErrorDomain", [1101, 1107].contains(nsError.code) {
+            return .speechServiceInterrupted
+        }
+        if nsError.domain == "kAFAssistantErrorDomain" {
+            return .unexpectedAppleSpeechFailure
+        }
+        return .unknown
     }
 }
 
@@ -321,6 +374,7 @@ actor ChunkedTranscriptionEngine {
                         segments: []
                     )
                     checkpoint.chunks[position].lastErrorMessage = nil
+                    checkpoint.chunks[position].lastFailureDiagnostic = nil
                     checkpoint.chunks[position].lastErrorRetryable = nil
                     try await checkpointUpdated(checkpoint)
                     await materializer.remove(prepared)
@@ -366,6 +420,7 @@ actor ChunkedTranscriptionEngine {
                         await liveProgressState.close()
                         checkpoint.chunks[position].attempts = attempts
                         checkpoint.chunks[position].lastErrorMessage = nil
+                        checkpoint.chunks[position].lastFailureDiagnostic = nil
                         checkpoint.chunks[position].lastErrorRetryable = nil
                         checkpoint.chunks[position].result = Self.offsetAndTrim(recognized, for: plan)
                         try await checkpointUpdated(checkpoint)
@@ -377,6 +432,7 @@ actor ChunkedTranscriptionEngine {
                         case .silent:
                             checkpoint.chunks[position].attempts = attempts
                             checkpoint.chunks[position].lastErrorMessage = nil
+                            checkpoint.chunks[position].lastFailureDiagnostic = nil
                             checkpoint.chunks[position].lastErrorRetryable = nil
                             checkpoint.chunks[position].result = RecognizedAudioChunkCheckpoint(
                                 text: "",
@@ -390,6 +446,8 @@ actor ChunkedTranscriptionEngine {
                             checkpoint.chunks[position].attempts = attempts
                             checkpoint.chunks[position].lastErrorMessage =
                                 mapped.localizedDescription
+                            checkpoint.chunks[position].lastFailureDiagnostic =
+                                TranscriptionErrorMapper.diagnostic(for: error)
                             checkpoint.chunks[position].lastErrorRetryable = true
                             checkpoint.chunks[position].result = nil
                             try await checkpointUpdated(checkpoint)
@@ -398,6 +456,8 @@ actor ChunkedTranscriptionEngine {
                             checkpoint.chunks[position].attempts = attempts
                             checkpoint.chunks[position].lastErrorMessage =
                                 mapped.localizedDescription
+                            checkpoint.chunks[position].lastFailureDiagnostic =
+                                TranscriptionErrorMapper.diagnostic(for: error)
                             checkpoint.chunks[position].lastErrorRetryable = false
                             checkpoint.chunks[position].result = nil
                             try await checkpointUpdated(checkpoint)
@@ -410,6 +470,7 @@ actor ChunkedTranscriptionEngine {
                     checkpoint.chunks[position].attempts = attempts
                     checkpoint.chunks[position].lastErrorMessage =
                         TranscriptionError.serviceInterrupted.localizedDescription
+                    checkpoint.chunks[position].lastFailureDiagnostic = .speechServiceInterrupted
                     checkpoint.chunks[position].lastErrorRetryable = true
                     try await checkpointUpdated(checkpoint)
                 }
