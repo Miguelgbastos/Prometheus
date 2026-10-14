@@ -45,10 +45,36 @@ struct PresencaTests {
         #expect(RecordingFileManager.persistentPath(for: resolved) == "OriginalAudio/reuniao.m4a")
     }
 
-    @Test func analysisEvidenceRejectsTimestampsOutsideTheAudio() {
-        #expect(MeetingAnalysisEvidencePolicy.validTimestamp(42, audioDuration: 60) == 42)
-        #expect(MeetingAnalysisEvidencePolicy.validTimestamp(-1, audioDuration: 60) == nil)
-        #expect(MeetingAnalysisEvidencePolicy.validTimestamp(1_165_440_600, audioDuration: 60) == nil)
+    @Test func analysisEvidenceOnlyUsesTranscriptTimestamps() {
+        let evidence = [0.25, 42, 59.2]
+        #expect(
+            MeetingAnalysisEvidencePolicy.validTimestamp(
+                42.8,
+                evidenceTimestamps: evidence,
+                audioDuration: 60
+            ) == 42
+        )
+        #expect(
+            MeetingAnalysisEvidencePolicy.validTimestamp(
+                18,
+                evidenceTimestamps: evidence,
+                audioDuration: 60
+            ) == nil
+        )
+        #expect(
+            MeetingAnalysisEvidencePolicy.validTimestamp(
+                -1,
+                evidenceTimestamps: evidence,
+                audioDuration: 60
+            ) == nil
+        )
+        #expect(
+            MeetingAnalysisEvidencePolicy.validTimestamp(
+                1_165_440_600,
+                evidenceTimestamps: evidence,
+                audioDuration: 60
+            ) == nil
+        )
     }
 
     @Test func transcriptPresentationGroupsRecognitionFragmentsIntoReadableParagraphs() {

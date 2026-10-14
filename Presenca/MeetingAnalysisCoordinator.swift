@@ -59,6 +59,9 @@ final class MeetingAnalysisCoordinator {
                     text: itemDraft.text,
                     sourceTimestamp: MeetingAnalysisEvidencePolicy.validTimestamp(
                         itemDraft.sourceTimestamp,
+                        evidenceTimestamps: transcript.segments.isEmpty
+                            ? [0]
+                            : transcript.segments.map(\.startTime),
                         audioDuration: recording.duration
                     )
                 )
@@ -82,11 +85,15 @@ final class MeetingAnalysisCoordinator {
 }
 
 /// O modelo pode ocasionalmente devolver um valor que não é um segundo da
-/// reunião (por exemplo, uma data). Um link de reprodução só é mostrado para
-/// evidência que a gravação realmente contém.
+/// reunião (por exemplo, uma data), ou um instante que não estava entre as
+/// evidências entregues a ele. Um link de reprodução só é mostrado quando ele
+/// pode ser ancorado em um trecho real da transcrição.
 enum MeetingAnalysisEvidencePolicy {
+    nonisolated static let timestampTolerance: TimeInterval = 1.5
+
     nonisolated static func validTimestamp(
         _ timestamp: TimeInterval?,
+        evidenceTimestamps: [TimeInterval],
         audioDuration: TimeInterval
     ) -> TimeInterval? {
         guard let timestamp,
@@ -95,6 +102,15 @@ enum MeetingAnalysisEvidencePolicy {
               timestamp <= audioDuration else {
             return nil
         }
-        return timestamp
+
+        let candidates = evidenceTimestamps
+            .filter { $0.isFinite && $0 >= 0 && $0 <= audioDuration }
+            .sorted()
+        guard let nearest = candidates.min(by: {
+            abs($0 - timestamp) < abs($1 - timestamp)
+        }), abs(nearest - timestamp) <= timestampTolerance else {
+            return nil
+        }
+        return nearest
     }
 }
