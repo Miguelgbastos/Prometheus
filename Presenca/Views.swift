@@ -446,7 +446,13 @@ struct MeetingDetailView: View {
                 }
                 .disabled(isPreparingExport)
                 if isPreparingExport {
-                    ProgressView("Preparando cópia local")
+                    HStack(spacing: 10) {
+                        Image(systemName: "arrow.clockwise")
+                            .foregroundStyle(.tint)
+                        Text("Preparando cópia local")
+                    }
+                    .font(.footnote)
+                    .accessibilityElement(children: .combine)
                 }
                 if let exportError {
                     Text(exportError).font(.footnote).foregroundStyle(.red)
@@ -635,7 +641,10 @@ struct MeetingDetailView: View {
         } else { switch processing.transcriptionState {
         case .transcribing:
             VStack(alignment: .leading, spacing: 6) {
-                StageProgressBar(progress: processing.transcriptionProgress)
+                PrometheusProgressBar(
+                    progress: processing.transcriptionProgress,
+                    accessibilityLabel: "Progresso da transcrição"
+                )
                 Label(processing.transcriptionProgressLabel, systemImage: "waveform")
                     .font(.footnote)
                 Text("A barra acompanha o tempo de áudio já analisado e continua em segundo plano quando o sistema permitir.")
@@ -746,8 +755,12 @@ struct MeetingDetailView: View {
     }
 }
 
-private struct StageProgressBar: View {
+/// Barra de progresso sem `ProgressView`. A tela de transcrição já usa esta
+/// implementação porque ela não depende do controle nativo que apresentou
+/// instabilidade durante o processamento local no aparelho.
+struct PrometheusProgressBar: View {
     let progress: Double
+    var accessibilityLabel = "Progresso"
 
     var body: some View {
         GeometryReader { geometry in
@@ -758,7 +771,7 @@ private struct StageProgressBar: View {
             }
         }
         .frame(height: 7)
-        .accessibilityLabel("Progresso da transcrição")
+        .accessibilityLabel(accessibilityLabel)
         .accessibilityValue("\(Int(progress * 100)) por cento")
     }
 }
@@ -832,10 +845,19 @@ struct SettingsView: View {
                                 .font(.footnote)
                         }
                         if let progress = capabilities.speechAssetDownloadProgress {
-                            ProgressView(value: progress) {
-                                Text("Baixando recursos locais")
-                            } currentValueLabel: {
-                                Text("\(Int(progress * 100))%")
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text("Baixando recursos locais")
+                                    Spacer()
+                                    Text("\(Int(progress * 100))%")
+                                        .monospacedDigit()
+                                        .foregroundStyle(.secondary)
+                                }
+                                .font(.footnote)
+                                PrometheusProgressBar(
+                                    progress: progress,
+                                    accessibilityLabel: "Download dos recursos locais"
+                                )
                             }
                         }
                         if let error = capabilities.speechAssetPreparationError {

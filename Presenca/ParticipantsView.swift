@@ -46,8 +46,13 @@ struct ParticipantsView: View {
             Section("Detecção") {
                 if processing.liveRecordingID == recording.id,
                    processing.transcriptionState == .transcribing {
-                    ProgressView(value: processing.transcriptionProgress) {
+                    VStack(alignment: .leading, spacing: 6) {
                         Text(processing.transcriptionProgressLabel)
+                            .font(.footnote)
+                        PrometheusProgressBar(
+                            progress: processing.transcriptionProgress,
+                            accessibilityLabel: "Progresso da transcrição"
+                        )
                     }
                 }
                 Picker("Quantidade de falantes", selection: expectedSpeakerCount) {
