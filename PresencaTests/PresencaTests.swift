@@ -7,7 +7,6 @@
 
 import Foundation
 import AVFAudio
-import Speech
 import SwiftData
 import Testing
 @testable import Presenca
@@ -68,6 +67,24 @@ struct PresencaTests {
         #expect(paragraphs[0].text == "Oi então vamos começar.")
         #expect(paragraphs[0].startTime == 1)
         #expect(paragraphs[1].text == "Próximo ponto")
+    }
+
+    @Test func flowingTranscriptUsesPausesAndSpeakerChangesNotProcessingChunks() {
+        let evidence = [
+            TranscriptEvidence(startTime: 0, endTime: 1, text: "Bom dia", speakerName: "Miguel"),
+            TranscriptEvidence(startTime: 1.1, endTime: 2, text: "pessoal.", speakerName: "Miguel"),
+            TranscriptEvidence(startTime: 2.1, endTime: 3, text: "Vamos começar.", speakerName: "Ana"),
+            TranscriptEvidence(startTime: 8, endTime: 9, text: "Próximo assunto.", speakerName: "Ana")
+        ]
+
+        let paragraphs = TranscriptPresentation.flowingParagraphs(from: evidence)
+
+        #expect(paragraphs.map(\.text) == [
+            "Bom dia pessoal.",
+            "Vamos começar.",
+            "Próximo assunto."
+        ])
+        #expect(paragraphs.map(\.speakerName) == ["Miguel", "Ana", "Ana"])
     }
 
     @Test func transcriptPresentationKeepsFourHoursInFiniteFiveMinuteWindows() {
@@ -238,7 +255,7 @@ struct PresencaTests {
         #expect(recording.detectedLanguageIdentifier == nil)
     }
 
-    @Test @MainActor func participantLabelsStayLocalToTheMeetingAndCanBeAppliedToEvidence() throws {
+    @Test @MainActor func detectedSpeakerRenameAppliesAcrossTheMeeting() throws {
         let container = try ModelContainer(
             for: Recording.self,
             AudioAsset.self,
@@ -255,7 +272,7 @@ struct PresencaTests {
         let recording = Recording(title: "Conversa", duration: 10, originalAudioPath: "/tmp/audio.m4a")
         let transcript = Transcript(languageIdentifier: "pt-BR", engine: "Apple", engineVersion: "1", text: "Olá")
         let segment = TranscriptSegment(startTime: 2, endTime: 3, text: "Olá")
-        let speaker = Speaker(displayName: "Miguel", localLabel: "Participante 1")
+        let speaker = Speaker(displayName: "Miguel", localLabel: "Falante 1")
         transcript.segments.append(segment)
         transcript.recording = recording
         speaker.recording = recording
@@ -271,6 +288,31 @@ struct PresencaTests {
 
         #expect(recording.speakers.first?.displayName == "Miguel")
         #expect(transcript.segments.first?.speakerID == speaker.id)
+        #expect(ParticipantAttributionPolicy.onDeviceDiarizationAvailable)
+    }
+
+    @Test func mergingDetectedSpeakersRemapsEveryMatchingTurn() {
+        let source = UUID()
+        let target = UUID()
+        #expect(
+            SpeakerIdentityPolicy.merging(source, source: source, target: target)
+                == target
+        )
+        #expect(
+            SpeakerIdentityPolicy.merging(nil, source: source, target: target)
+                == nil
+        )
+    }
+
+    @Test func changingExpectedSpeakerCountInvalidatesDiarization() {
+        #expect(DiarizationConfigurationPolicy.requiresNewDiarization(
+            previousSpeakerCount: nil,
+            newSpeakerCount: 3
+        ))
+        #expect(!DiarizationConfigurationPolicy.requiresNewDiarization(
+            previousSpeakerCount: 3,
+            newSpeakerCount: 3
+        ))
     }
 
     @Test func processingScheduleKeepsManualAsAnExplicitChoice() {
@@ -334,10 +376,10 @@ struct PresencaTests {
     }
 
     @Test func transcriptionTimeoutIsBoundedAndScalesWithAudioDuration() {
-        #expect(TranscriptionTimeoutPolicy.timeout(forAudioDuration: 10) == 5 * 60)
-        #expect(TranscriptionTimeoutPolicy.timeout(forAudioDuration: 10 * 60) == 15 * 60)
-        #expect(TranscriptionTimeoutPolicy.timeout(forAudioDuration: 2 * 60 * 60) == 20 * 60)
-        #expect(TranscriptionTimeoutPolicy.timeout(forAudioDuration: .nan) == 5 * 60)
+        #expect(TranscriptionTimeoutPolicy.timeout(forAudioDuration: 10) == 30)
+        #expect(TranscriptionTimeoutPolicy.timeout(forAudioDuration: 60) == 120)
+        #expect(TranscriptionTimeoutPolicy.timeout(forAudioDuration: 10 * 60) == 3 * 60)
+        #expect(TranscriptionTimeoutPolicy.timeout(forAudioDuration: .nan) == 30)
     }
 
     @Test @MainActor func audioFileDurationComesFromTheClosedFile() throws {
@@ -523,16 +565,6 @@ struct PresencaTests {
         let segment = TranscriptSegmentDraft(startTime: 42.5, endTime: 47, text: "Decisão registrada", speakerID: nil, confidence: nil)
         #expect(segment.startTime == 42.5)
         #expect(segment.endTime == 47)
-    }
-
-    @Test @MainActor func unavailableSpeechCapabilityFailsWithoutReadingOrSendingAudio() async {
-        guard !SpeechTranscriber.isAvailable else { return }
-        let provider = AppleSpeechTranscriptionProvider()
-        let descriptor = AudioAssetDescriptor(url: URL(fileURLWithPath: "/tmp/nonexistent.m4a"), duration: 0, format: "m4a")
-
-        await #expect(throws: TranscriptionError.self) {
-            try await provider.transcribe(audio: descriptor, locale: Locale(identifier: "pt-BR"))
-        }
     }
 
     @Test @MainActor func timelineIsContinuousAcrossSegmentBoundaries() throws {

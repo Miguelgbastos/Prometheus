@@ -1,0 +1,223 @@
+import BackgroundTasks
+import Foundation
+import SwiftData
+
+nonisolated enum BackgroundTranscriptionPolicy {
+    static let processingIdentifier = "com.miguelbastos.presenca.mvp.transcription.processing"
+    static let continuedPrefix = "com.miguelbastos.presenca.mvp.transcription.continued"
+    static let continuedWildcard = "\(continuedPrefix).*"
+    static let automaticRequiresExternalPower = true
+
+    static func continuedIdentifier(recordingID: UUID) -> String {
+        "\(continuedPrefix).\(recordingID.uuidString)"
+    }
+}
+
+@MainActor
+final class TranscriptionBackgroundTaskManager {
+    static let shared = TranscriptionBackgroundTaskManager()
+
+    typealias Handler = @MainActor @Sendable (_ recordingID: UUID?, _ userInitiated: Bool) async -> Bool
+
+    private var handler: Handler?
+    private var runningTasks: [String: Task<Void, Never>] = [:]
+    private var continuedTasks: [UUID: BGContinuedProcessingTask] = [:]
+    private var pendingLaunches: [(BGTask, UUID?, Bool)] = []
+    private var automaticRequestPending = false
+    private var automaticRegistered = false
+
+    private init() {}
+
+    func registerAutomaticHandler() {
+        guard !automaticRegistered else { return }
+        let processingRegistered = BGTaskScheduler.shared.register(
+            forTaskWithIdentifier: BackgroundTranscriptionPolicy.processingIdentifier,
+            using: nil
+        ) { [weak self] task in
+            Task { @MainActor in
+                self?.receive(task: task, recordingID: nil, userInitiated: false)
+            }
+        }
+        let continuedRegistered = BGTaskScheduler.shared.register(
+            forTaskWithIdentifier: BackgroundTranscriptionPolicy.continuedWildcard,
+            using: nil
+        ) { [weak self] task in
+            let suffix = task.identifier.split(separator: ".").last.map(String.init)
+            let recordingID = suffix.flatMap(UUID.init(uuidString:))
+            Task { @MainActor in
+                self?.receive(task: task, recordingID: recordingID, userInitiated: true)
+            }
+        }
+        automaticRegistered = processingRegistered && continuedRegistered
+    }
+
+    func configure(
+        modelContainer: ModelContainer,
+        coordinator: ProcessingCoordinator
+    ) {
+        let context = modelContainer.mainContext
+        let monitor = ResourceMonitor()
+        configure { [weak self] recordingID, userInitiated in
+            let descriptor = FetchDescriptor<Recording>()
+            guard let recordings = try? context.fetch(descriptor) else { return false }
+            monitor.refresh()
+            let defaults = UserDefaults.standard
+            let localeIdentifier = defaults.string(forKey: "transcriptionLocale") ?? "pt-BR"
+            let locale = localeIdentifier == "automatic"
+                ? nil
+                : Locale(identifier: localeIdentifier)
+
+            if userInitiated, let recordingID,
+               let recording = recordings.first(where: { $0.id == recordingID }) {
+                let profile = ProcessingProfile(
+                    rawValue: defaults.string(forKey: "processingProfile") ?? ""
+                ) ?? .balanced
+                await coordinator.processNow(
+                    recording: recording,
+                    in: context,
+                    profile: profile,
+                    resources: monitor.processingSnapshot,
+                    locale: locale
+                )
+                let schedule = ProcessingSchedule(
+                    rawValue: defaults.string(forKey: "processingSchedule") ?? ""
+                ) ?? .automatic
+                if !recording.processingJobs.contains(where: { $0.state == .completed }),
+                   (recording.processingJobs.last?.lastErrorRetryable ?? false),
+                   schedule != .manual {
+                    self?.scheduleAutomaticProcessing()
+                }
+                return !Task.isCancelled
+                    && recording.processingJobs.contains { $0.state == .completed }
+            }
+
+            let schedule = ProcessingSchedule(
+                rawValue: defaults.string(forKey: "processingSchedule") ?? ""
+            ) ?? .automatic
+            await coordinator.runPendingWork(
+                recordings: recordings,
+                in: context,
+                policy: ProcessingPolicyConfiguration(
+                    schedule: schedule,
+                    deferBelowTwentyPercent: defaults.object(
+                        forKey: "deferBelowTwentyPercent"
+                    ) as? Bool ?? true
+                ),
+                resources: monitor.processingSnapshot,
+                locale: locale
+            )
+            let hasRemainingWork = recordings.contains { recording in
+                recording.processingJobs.contains { job in
+                    ProcessingJobResumePolicy.shouldAutomaticallyResume(
+                        state: job.state,
+                        errorIsRetryable: job.lastErrorRetryable ?? false,
+                        pipelineVersion: job.pipelineVersion,
+                        automaticResumeAttempts: job.automaticResumeAttempts ?? 0
+                    )
+                }
+            }
+            if hasRemainingWork && schedule != .manual {
+                self?.scheduleAutomaticProcessing()
+            }
+            return !Task.isCancelled
+        }
+    }
+
+    func configure(handler: @escaping Handler) {
+        self.handler = handler
+        let launches = pendingLaunches
+        pendingLaunches.removeAll()
+        for launch in launches {
+            start(task: launch.0, recordingID: launch.1, userInitiated: launch.2)
+        }
+    }
+
+    func scheduleAutomaticProcessing() {
+        guard !automaticRequestPending else { return }
+        let request = BGProcessingTaskRequest(
+            identifier: BackgroundTranscriptionPolicy.processingIdentifier
+        )
+        request.requiresExternalPower = BackgroundTranscriptionPolicy.automaticRequiresExternalPower
+        request.requiresNetworkConnectivity = false
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 60)
+        do {
+            try BGTaskScheduler.shared.submit(request)
+            automaticRequestPending = true
+        } catch {
+            automaticRequestPending = false
+        }
+    }
+
+    func submitUserInitiated(recordingID: UUID) -> Bool {
+        let identifier = BackgroundTranscriptionPolicy.continuedIdentifier(recordingID: recordingID)
+        let request = BGContinuedProcessingTaskRequest(
+            identifier: identifier,
+            title: "Transcrevendo reunião",
+            subtitle: "Processamento local no iPhone"
+        )
+        request.strategy = .fail
+        do {
+            try BGTaskScheduler.shared.submit(request)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func updateProgress(
+        recordingID: UUID,
+        fraction: Double,
+        label: String
+    ) {
+        guard let task = continuedTasks[recordingID] else { return }
+        task.progress.totalUnitCount = 1_000
+        task.progress.completedUnitCount = max(
+            task.progress.completedUnitCount,
+            Int64(min(1, max(0, fraction)) * 1_000)
+        )
+        task.updateTitle("Transcrevendo reunião", subtitle: label)
+    }
+
+    private func receive(task: BGTask, recordingID: UUID?, userInitiated: Bool) {
+        automaticRequestPending = false
+        guard handler != nil else {
+            task.expirationHandler = { [weak self] in
+                Task { @MainActor in
+                    self?.pendingLaunches.removeAll {
+                        $0.0.identifier == task.identifier
+                    }
+                    task.setTaskCompleted(success: false)
+                }
+            }
+            pendingLaunches.append((task, recordingID, userInitiated))
+            return
+        }
+        start(task: task, recordingID: recordingID, userInitiated: userInitiated)
+    }
+
+    private func start(task: BGTask, recordingID: UUID?, userInitiated: Bool) {
+        guard let handler else {
+            task.setTaskCompleted(success: false)
+            return
+        }
+        let identifier = task.identifier
+        if let continued = task as? BGContinuedProcessingTask, let recordingID {
+            continued.progress.totalUnitCount = 1_000
+            continued.progress.completedUnitCount = 0
+            continuedTasks[recordingID] = continued
+        }
+
+        let operation = Task { @MainActor [weak self] in
+            let success = await handler(recordingID, userInitiated)
+            task.setTaskCompleted(success: success)
+            self?.runningTasks[identifier] = nil
+            if let recordingID {
+                self?.continuedTasks[recordingID] = nil
+            }
+        }
+        runningTasks[identifier] = operation
+        task.expirationHandler = {
+            operation.cancel()
+        }
+    }
+}

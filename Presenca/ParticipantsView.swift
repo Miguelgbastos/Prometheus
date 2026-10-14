@@ -1,79 +1,154 @@
 import SwiftData
 import SwiftUI
 
-/// Identificação local, por reunião. Esta tela não faz reconhecimento de voz
-/// nem tenta inferir identidades biométricas: o usuário controla cada nome e
-/// cada associação de trecho.
+nonisolated enum ParticipantAttributionPolicy {
+    static let onDeviceDiarizationAvailable = true
+
+    static func shouldShowSpeakerTurns(diarizationAvailable: Bool) -> Bool {
+        diarizationAvailable
+    }
+}
+
+nonisolated enum SpeakerIdentityPolicy {
+    static func merging(
+        _ current: UUID?,
+        source: UUID,
+        target: UUID
+    ) -> UUID? {
+        current == source ? target : current
+    }
+}
+
+nonisolated enum DiarizationConfigurationPolicy {
+    static func requiresNewDiarization(
+        previousSpeakerCount: Int?,
+        newSpeakerCount: Int?
+    ) -> Bool {
+        previousSpeakerCount != newSpeakerCount
+    }
+}
+
+/// Nomes locais aplicados aos clusters produzidos pela diarização on-device.
 struct ParticipantsView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(ProcessingCoordinator.self) private var processing
     let recording: Recording
-    @State private var isAddingParticipant = false
-    @State private var participantName = ""
+    let onPlaySample: (TimeInterval, TimeInterval) -> Void
 
     var body: some View {
         List {
             Section {
-                Text("Os nomes ficam apenas nesta reunião. A associação automática de vozes ainda não está habilitada.")
+                Text("Os falantes são agrupados automaticamente no iPhone. Renomeie cada voz uma vez; o nome será aplicado a todas as falas desse grupo.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
 
-            Section("Participantes") {
+            Section("Detecção") {
+                if processing.liveRecordingID == recording.id,
+                   processing.transcriptionState == .transcribing {
+                    ProgressView(value: processing.transcriptionProgress) {
+                        Text(processing.transcriptionProgressLabel)
+                    }
+                }
+                Picker("Quantidade de falantes", selection: expectedSpeakerCount) {
+                    Text("Automático").tag(0)
+                    ForEach(1...8, id: \.self) { count in
+                        Text("\(count)").tag(count)
+                    }
+                }
+                Text("Use Automático normalmente. Informe a quantidade apenas quando você souber quantas pessoas falaram.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Button("Detectar falantes agora", systemImage: "waveform.badge.magnifyingglass") {
+                    recording.processingJobs.forEach {
+                        $0.diarizationCheckpointData = nil
+                    }
+                    try? modelContext.save()
+                    Task {
+                        await processing.rediarize(
+                            recording: recording,
+                            in: modelContext
+                        )
+                    }
+                }
+                .disabled(recording.transcripts.isEmpty)
+            }
+
+            Section("Falantes detectados") {
                 if recording.speakers.isEmpty {
-                    Text("Adicione pessoas para identificá-las nos trechos da transcrição.")
+                    Text("Os falantes aparecerão aqui após a transcrição e a diarização local.")
                         .foregroundStyle(.secondary)
                 }
                 ForEach(recording.speakers.sorted(by: { $0.localLabel < $1.localLabel })) { speaker in
-                    ParticipantRow(speaker: speaker)
+                    ParticipantRow(
+                        speaker: speaker,
+                        sample: sample(for: speaker),
+                        onPlay: { playSample(for: speaker) },
+                        mergeTargets: recording.speakers.filter { $0.id != speaker.id },
+                        onMerge: { merge(speaker, into: $0) }
+                    )
                         .swipeActions {
                             Button("Remover", role: .destructive) { remove(speaker) }
                         }
                 }
             }
-
-            Section("Trechos da transcrição") {
-                if transcriptSegments.isEmpty {
-                    Text("Conclua uma transcrição local para associar participantes aos trechos.")
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(transcriptSegments) { segment in
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text(segment.text)
-                        HStack {
-                            Text(timeString(segment.startTime))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Menu(speakerName(for: segment) ?? "Sem participante") {
-                                Button("Sem participante") { assign(nil, to: segment) }
-                                ForEach(recording.speakers.sorted(by: { $0.localLabel < $1.localLabel })) { speaker in
-                                    Button(speaker.displayName.isEmpty ? speaker.localLabel : speaker.displayName) {
-                                        assign(speaker.id, to: segment)
-                                    }
-                                }
-                            }
-                            .font(.caption)
-                        }
-                    }
-                }
-            }
         }
-        .navigationTitle("Participantes")
-        .toolbar {
-            Button("Adicionar", systemImage: "plus") {
-                participantName = ""
-                isAddingParticipant = true
-            }
-        }
-        .alert("Adicionar participante", isPresented: $isAddingParticipant) {
-            TextField("Nome", text: $participantName)
-            Button("Cancelar", role: .cancel) {}
-            Button("Adicionar") { addParticipant() }
-                .disabled(participantName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        } message: {
-            Text("O nome ficará disponível somente nesta reunião.")
-        }
+        .navigationTitle("Falantes")
         .onDisappear { try? modelContext.save() }
+    }
+
+    private var expectedSpeakerCount: Binding<Int> {
+        Binding(
+            get: { recording.expectedSpeakerCount ?? 0 },
+            set: { value in
+                let previous = recording.expectedSpeakerCount
+                let updated = value == 0 ? nil : value
+                recording.expectedSpeakerCount = updated
+                guard DiarizationConfigurationPolicy.requiresNewDiarization(
+                    previousSpeakerCount: previous,
+                    newSpeakerCount: updated
+                ) else { return }
+                recording.processingJobs.forEach {
+                    $0.diarizationCheckpointData = nil
+                }
+                try? modelContext.save()
+                Task {
+                    await processing.rediarize(
+                        recording: recording,
+                        in: modelContext
+                    )
+                }
+            }
+        )
+    }
+
+    private func sample(for speaker: Speaker) -> String {
+        sampleSegments(for: speaker)
+            .map(\.text)
+            .joined(separator: " ")
+    }
+
+    private func playSample(for speaker: Speaker) {
+        let sample = sampleSegments(for: speaker)
+        guard let first = sample.first else { return }
+        let end = sample.last?.endTime ?? first.endTime
+        onPlaySample(first.startTime, min(8, max(1, end - first.startTime)))
+    }
+
+    private func sampleSegments(for speaker: Speaker) -> [TranscriptSegment] {
+        guard let startIndex = transcriptSegments.firstIndex(where: {
+            $0.speakerID == speaker.id
+        }) else { return [] }
+        let first = transcriptSegments[startIndex]
+        var result: [TranscriptSegment] = []
+        for segment in transcriptSegments[startIndex...] {
+            guard segment.speakerID == speaker.id,
+                  segment.startTime < first.startTime + 8 else {
+                break
+            }
+            result.append(segment)
+        }
+        return result
     }
 
     private var transcriptSegments: [TranscriptSegment] {
@@ -83,27 +158,18 @@ struct ParticipantsView: View {
             .sorted { $0.startTime < $1.startTime } ?? []
     }
 
-    private func speakerName(for segment: TranscriptSegment) -> String? {
-        guard let id = segment.speakerID,
-              let speaker = recording.speakers.first(where: { $0.id == id }) else { return nil }
-        return speaker.displayName.isEmpty ? speaker.localLabel : speaker.displayName
-    }
-
-    private func addParticipant() {
-        let name = participantName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
-        let speaker = Speaker(
-            displayName: name,
-            localLabel: "Participante \(recording.speakers.count + 1)"
-        )
-        speaker.recording = recording
-        recording.speakers.append(speaker)
-        modelContext.insert(speaker)
-        try? modelContext.save()
-    }
-
-    private func assign(_ speakerID: UUID?, to segment: TranscriptSegment) {
-        segment.speakerID = speakerID
+    private func merge(_ source: Speaker, into target: Speaker) {
+        for transcript in recording.transcripts {
+            for segment in transcript.segments {
+                segment.speakerID = SpeakerIdentityPolicy.merging(
+                    segment.speakerID,
+                    source: source.id,
+                    target: target.id
+                )
+            }
+        }
+        recording.speakers.removeAll { $0.id == source.id }
+        modelContext.delete(source)
         try? modelContext.save()
     }
 
@@ -113,6 +179,7 @@ struct ParticipantsView: View {
                 segment.speakerID = nil
             }
         }
+        recording.speakers.removeAll { $0.id == speaker.id }
         modelContext.delete(speaker)
         try? modelContext.save()
     }
@@ -120,10 +187,38 @@ struct ParticipantsView: View {
 
 private struct ParticipantRow: View {
     @Bindable var speaker: Speaker
+    let sample: String
+    let onPlay: () -> Void
+    let mergeTargets: [Speaker]
+    let onMerge: (Speaker) -> Void
 
     var body: some View {
-        TextField(speaker.localLabel, text: $speaker.displayName)
-            .textInputAutocapitalization(.words)
-            .accessibilityLabel("Nome de \(speaker.localLabel)")
+        VStack(alignment: .leading, spacing: 8) {
+            TextField(speaker.localLabel, text: $speaker.displayName)
+                .textInputAutocapitalization(.words)
+                .font(.headline)
+                .accessibilityLabel("Nome de \(speaker.localLabel)")
+            if !sample.isEmpty {
+                Text(sample)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            HStack {
+                Button("Ouvir amostra", systemImage: "play.fill", action: onPlay)
+                    .font(.caption)
+                Spacer()
+                if !mergeTargets.isEmpty {
+                    Menu("Mesclar") {
+                        ForEach(mergeTargets) { target in
+                            Button(target.displayName.isEmpty ? target.localLabel : target.displayName) {
+                                onMerge(target)
+                            }
+                        }
+                    }
+                    .font(.caption)
+                }
+            }
+        }
     }
 }

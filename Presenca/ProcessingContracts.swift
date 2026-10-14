@@ -14,13 +14,13 @@ protocol IntelligenceProvider: Sendable {
     func analyze(transcript: TranscriptDraft, profile: ProcessingProfile) async throws -> MeetingAnalysisDraft
 }
 
-struct AudioAssetDescriptor: Sendable, Equatable {
+nonisolated struct AudioAssetDescriptor: Sendable, Equatable {
     let url: URL
     let duration: TimeInterval
     let format: String
 }
 
-struct TranscriptDraft: Sendable, Equatable {
+nonisolated struct TranscriptDraft: Sendable, Equatable {
     let languageIdentifier: String
     let engine: String
     let engineVersion: String
@@ -28,7 +28,7 @@ struct TranscriptDraft: Sendable, Equatable {
     let segments: [TranscriptSegmentDraft]
 }
 
-struct TranscriptSegmentDraft: Sendable, Equatable {
+nonisolated struct TranscriptSegmentDraft: Sendable, Equatable, Codable {
     let startTime: TimeInterval
     let endTime: TimeInterval
     let text: String
@@ -36,23 +36,23 @@ struct TranscriptSegmentDraft: Sendable, Equatable {
     let confidence: Double?
 }
 
-struct DiarizationDraft: Sendable, Equatable {
+nonisolated struct DiarizationDraft: Sendable, Equatable, Codable {
     let segments: [DiarizationSegmentDraft]
 }
 
-struct DiarizationSegmentDraft: Sendable, Equatable {
+nonisolated struct DiarizationSegmentDraft: Sendable, Equatable, Codable {
     let speakerID: UUID
     let startTime: TimeInterval
     let endTime: TimeInterval
     let confidence: Double?
 }
 
-struct MeetingAnalysisDraft: Sendable, Equatable {
+nonisolated struct MeetingAnalysisDraft: Sendable, Equatable {
     let summary: String
     let items: [MeetingAnalysisItemDraft]
 }
 
-struct MeetingAnalysisItemDraft: Sendable, Equatable {
+nonisolated struct MeetingAnalysisItemDraft: Sendable, Equatable {
     let kind: AnalysisItemKind
     let text: String
     let sourceTimestamp: TimeInterval?

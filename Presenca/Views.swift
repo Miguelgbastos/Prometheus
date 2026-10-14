@@ -11,12 +11,9 @@ struct RecordView: View {
     @State private var pendingDraft: RecordingDraft?
     @State private var showingRecovery = false
     @Environment(ProcessingCoordinator.self) private var processing
-    @State private var resources = ResourceMonitor()
     @AppStorage("processingProfile") private var profileRaw = ProcessingProfile.balanced.rawValue
     @AppStorage("processingPreference") private var preferenceRaw = ProcessingPreference.iPhoneFirst.rawValue
-    @AppStorage("processingSchedule") private var scheduleRaw = ProcessingSchedule.automatic.rawValue
-    @AppStorage("deferBelowTwentyPercent") private var deferBelowTwentyPercent = true
-    @AppStorage("transcriptionLocale") private var transcriptionLocaleIdentifier = "pt-BR"
+    @AppStorage("expectedSpeakerCount") private var expectedSpeakerCount = 0
 
     var body: some View {
         NavigationStack {
@@ -110,6 +107,9 @@ struct RecordView: View {
             originalAudioPath: RecordingFileManager.persistentPath(for: pendingDraft.url)
         )
         let asset = RecordingFileManager.makeAsset(for: pendingDraft)
+        recording.expectedSpeakerCount = expectedSpeakerCount == 0
+            ? nil
+            : expectedSpeakerCount
         asset.recording = recording
         recording.audioAsset = asset
         modelContext.insert(recording)
@@ -118,23 +118,12 @@ struct RecordView: View {
         engine.markSaved(pendingDraft)
         let profile = ProcessingProfile(rawValue: profileRaw) ?? .balanced
         let preference = ProcessingPreference(rawValue: preferenceRaw) ?? .iPhoneFirst
-        let schedule = ProcessingSchedule(rawValue: scheduleRaw) ?? .automatic
-        let locale = Locale(identifier: transcriptionLocaleIdentifier == "automatic" ? "pt-BR" : transcriptionLocaleIdentifier)
-        Task {
-            resources.refresh()
-            await processing.startAfterRecordingIsSaved(
-                recording: recording,
-                in: modelContext,
-                profile: profile,
-                preference: preference,
-                policy: ProcessingPolicyConfiguration(
-                    schedule: schedule,
-                    deferBelowTwentyPercent: deferBelowTwentyPercent
-                ),
-                resources: resources.processingSnapshot,
-                locale: locale
-            )
-        }
+        processing.enqueueAfterRecordingIsSaved(
+            recording: recording,
+            in: modelContext,
+            profile: profile,
+            preference: preference
+        )
         self.pendingDraft = nil
     }
 
@@ -235,8 +224,6 @@ struct MeetingDetailView: View {
     let recording: Recording
     @AppStorage("processingProfile") private var profileRaw = ProcessingProfile.balanced.rawValue
     @AppStorage("processingPreference") private var preferenceRaw = ProcessingPreference.iPhoneFirst.rawValue
-    @AppStorage("processingSchedule") private var scheduleRaw = ProcessingSchedule.automatic.rawValue
-    @AppStorage("deferBelowTwentyPercent") private var deferBelowTwentyPercent = true
     @AppStorage("transcriptionLocale") private var transcriptionLocaleIdentifier = "pt-BR"
     @State private var playback = AudioPlaybackEngine()
     @State private var analysis = MeetingAnalysisCoordinator()
@@ -335,14 +322,26 @@ struct MeetingDetailView: View {
                 }
                 if case .failed(let message) = processing.transcriptionState {
                     Text(message).font(.footnote).foregroundStyle(.red)
+                } else if let message = recording.processingJobs
+                    .filter({ $0.state == .failed })
+                    .compactMap(\.lastErrorMessage)
+                    .last {
+                    Text(message).font(.footnote).foregroundStyle(.red)
                 }
             }
             Section("Transcrição") {
                 if let transcript = latestTranscript {
                     MeetingTranscriptView(
                         transcript: transcript,
-                        recordingDuration: recording.duration,
                         speakers: recording.speakers,
+                        onSeek: { playback.play(audio: audioDescriptor, from: $0) }
+                    )
+                } else if processing.liveRecordingID == recording.id,
+                          !processing.liveTranscriptText.isEmpty {
+                    FlowingTranscriptView(
+                        fallbackText: processing.liveTranscriptText,
+                        evidence: liveTranscriptEvidence,
+                        participantNames: participantNames,
                         onSeek: { playback.play(audio: audioDescriptor, from: $0) }
                     )
                 } else {
@@ -350,15 +349,29 @@ struct MeetingDetailView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            Section("Participantes") {
+            Section("Falantes") {
                 if recording.speakers.isEmpty {
-                    Text("Adicione nomes e associe-os manualmente aos trechos da transcrição.")
+                    Text("Adicione os nomes das pessoas presentes nesta reunião.")
                         .foregroundStyle(.secondary)
                 } else {
                     Text(recording.speakers.map { $0.displayName.isEmpty ? $0.localLabel : $0.displayName }.joined(separator: ", "))
                         .foregroundStyle(.secondary)
                 }
-                NavigationLink("Gerenciar participantes") { ParticipantsView(recording: recording) }
+                NavigationLink("Gerenciar falantes") {
+                    ParticipantsView(
+                        recording: recording,
+                        onPlaySample: { start, duration in
+                            playback.play(audio: audioDescriptor, from: start)
+                            Task {
+                                try? await Task.sleep(for: .seconds(duration))
+                                if playback.elapsed >= start,
+                                   playback.elapsed <= start + duration + 1 {
+                                    playback.stop()
+                                }
+                            }
+                        }
+                    )
+                }
             }
             Section("Resultados") {
                 if results.isEmpty {
@@ -472,13 +485,6 @@ struct MeetingDetailView: View {
             processing.restoreInitialResultIfNeeded(for: recording, in: modelContext)
             resources.refresh()
             await capabilities.refresh(preferredLocale: analysisLocale ?? selectedTranscriptionLocale)
-            await processing.processQueuedLocalWorkIfNeeded(
-                for: recording,
-                in: modelContext,
-                policy: processingPolicy,
-                resources: resources.processingSnapshot,
-                locale: selectedTranscriptionLocale
-            )
     }
 
     private var isPlayingAudio: Bool {
@@ -550,6 +556,26 @@ struct MeetingDetailView: View {
         recording.transcripts.max { $0.createdAt < $1.createdAt }
     }
 
+    private var liveTranscriptEvidence: [TranscriptEvidence] {
+        let names = Dictionary(uniqueKeysWithValues: recording.speakers.map {
+            ($0.id, $0.displayName.isEmpty ? $0.localLabel : $0.displayName)
+        })
+        return processing.liveTranscriptSegments.map {
+            TranscriptEvidence(
+                startTime: $0.startTime,
+                endTime: $0.endTime,
+                text: $0.text,
+                speakerName: $0.speakerID.flatMap { names[$0] }
+            )
+        }
+    }
+
+    private var participantNames: [String] {
+        recording.speakers.map {
+            $0.displayName.isEmpty ? $0.localLabel : $0.displayName
+        }
+    }
+
     private var latestUsableTranscript: Transcript? {
         recording.transcripts
             .filter {
@@ -597,7 +623,7 @@ struct MeetingDetailView: View {
                 StageProgressBar(progress: processing.transcriptionProgress)
                 Label(processing.transcriptionProgressLabel, systemImage: "waveform")
                     .font(.footnote)
-                Text("Mantenha o Prometheus aberto durante esta etapa. A barra indica a etapa atual, não uma porcentagem exata.")
+                Text("A barra acompanha o tempo de áudio já analisado e continua em segundo plano quando o sistema permitir.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -626,14 +652,18 @@ struct MeetingDetailView: View {
         Button("Processar agora") {
             Task {
                 resources.refresh()
-                let profile = ProcessingProfile(rawValue: profileRaw) ?? .balanced
-                await processing.processNow(
-                    recording: recording,
-                    in: modelContext,
-                    profile: profile,
-                    resources: resources.processingSnapshot,
-                    locale: selectedTranscriptionLocale
-                )
+                if !TranscriptionBackgroundTaskManager.shared.submitUserInitiated(
+                    recordingID: recording.id
+                ) {
+                    let profile = ProcessingProfile(rawValue: profileRaw) ?? .balanced
+                    await processing.processNow(
+                        recording: recording,
+                        in: modelContext,
+                        profile: profile,
+                        resources: resources.processingSnapshot,
+                        locale: selectedTranscriptionLocale
+                    )
+                }
             }
         }
     }
@@ -670,15 +700,10 @@ struct MeetingDetailView: View {
         .disabled(!isLatestTranscriptUsable)
     }
 
-    private var processingPolicy: ProcessingPolicyConfiguration {
-        ProcessingPolicyConfiguration(
-            schedule: ProcessingSchedule(rawValue: scheduleRaw) ?? .automatic,
-            deferBelowTwentyPercent: deferBelowTwentyPercent
-        )
-    }
-
     private var selectedTranscriptionLocale: Locale? {
-        Locale(identifier: transcriptionLocaleIdentifier == "automatic" ? "pt-BR" : transcriptionLocaleIdentifier)
+        transcriptionLocaleIdentifier == "automatic"
+            ? nil
+            : Locale(identifier: transcriptionLocaleIdentifier)
     }
 
     private func jobStatusTitle(_ job: ProcessingJob) -> String {
@@ -747,6 +772,8 @@ struct SettingsView: View {
     @AppStorage("processingSchedule") private var scheduleRaw = ProcessingSchedule.automatic.rawValue
     @AppStorage("deferBelowTwentyPercent") private var deferBelowTwentyPercent = true
     @AppStorage("transcriptionLocale") private var transcriptionLocaleIdentifier = "pt-BR"
+    @AppStorage("useSpeechAnalyzer") private var useSpeechAnalyzer = false
+    @AppStorage("expectedSpeakerCount") private var expectedSpeakerCount = 0
     @State private var capabilities = DeviceCapabilityService()
     @State private var resources = ResourceMonitor()
 
@@ -771,6 +798,7 @@ struct SettingsView: View {
                 Section("Idioma da transcrição") {
                     if capabilities.supportsSpeechTranscriber {
                         Picker("Idioma", selection: $transcriptionLocaleIdentifier) {
+                            Text("Idioma do iPhone").tag("automatic")
                             Text("Português (Brasil)").tag("pt-BR")
                             ForEach(capabilities.supportedSpeechLocales.filter {
                                 $0.identifier(.bcp47).caseInsensitiveCompare("pt-BR") != .orderedSame
@@ -780,6 +808,9 @@ struct SettingsView: View {
                             }
                         }
                         Text("O Prometheus prepara automaticamente os recursos locais do idioma escolhido, quando disponíveis.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        Toggle("Usar SpeechAnalyzer experimental", isOn: $useSpeechAnalyzer)
+                        Text("Desativado por padrão. Em caso de falha, o app usa SFSpeechRecognizer local.")
                             .font(.footnote).foregroundStyle(.secondary)
                         if let locale = capabilities.resolvedSpeechLocaleIdentifier {
                             LabeledContent("Recursos de \(locale)", value: capabilities.speechAssetStatus.userMessage)
@@ -802,6 +833,17 @@ struct SettingsView: View {
                         Text("Gravação e biblioteca continuam funcionando offline.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
+                }
+                Section("Falantes") {
+                    Picker("Quantidade esperada", selection: $expectedSpeakerCount) {
+                        Text("Automático").tag(0)
+                        ForEach(1...8, id: \.self) { count in
+                            Text("\(count)").tag(count)
+                        }
+                    }
+                    Text("O modo automático é recomendado. Esta preferência é aplicada às novas reuniões.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
                 Section("Inteligência local") {
                     Label(capabilities.intelligenceStatus.userMessage, systemImage: "brain.head.profile")
@@ -828,13 +870,9 @@ struct SettingsView: View {
             }
             .navigationTitle("Ajustes")
             .task(id: transcriptionLocaleIdentifier) {
-                // Corrige silenciosamente a preferência de builds anteriores,
-                // que chamavam o português padrão de "automático".
-                if transcriptionLocaleIdentifier == "automatic" {
-                    transcriptionLocaleIdentifier = "pt-BR"
-                    return
-                }
-                let locale = Locale(identifier: transcriptionLocaleIdentifier)
+                let locale = transcriptionLocaleIdentifier == "automatic"
+                    ? nil
+                    : Locale(identifier: transcriptionLocaleIdentifier)
                 resources.refresh()
                 await capabilities.prepareSpeechAssets(preferredLocale: locale)
             }

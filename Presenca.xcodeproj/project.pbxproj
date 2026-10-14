@@ -10,6 +10,7 @@
 		000000000000000000000501 /* Presenca/PrometheusRecordingActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000500 /* Presenca/PrometheusRecordingActivityAttributes.swift */; };
 		000000000000000000000541 /* Presenca/StopRecordingLiveActivityIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000540 /* Presenca/StopRecordingLiveActivityIntent.swift */; };
 		000000000000000000000502 /* PrometheusLiveActivity.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 000000000000000000000510 /* PrometheusLiveActivity.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		FA0000000000000000000003 /* FluidAudio in Frameworks */ = {isa = PBXBuildFile; productRef = FA0000000000000000000002 /* FluidAudio */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -76,6 +77,7 @@
 		000000000000000130000000 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			files = (
+				FA0000000000000000000003 /* FluidAudio in Frameworks */,
 			);
 		};
 		48654E1A30743A5300F85EA6 /* Frameworks */ = {
@@ -146,6 +148,9 @@
 			fileSystemSynchronizedGroups = (
 				000000000000000000000010 /* Presenca */,
 			);
+			packageProductDependencies = (
+				FA0000000000000000000002 /* FluidAudio */,
+			);
 			name = Presenca;
 			productName = MyApp;
 			productReference = 000000000000000000000120 /* Presenca.app */;
@@ -205,6 +210,9 @@
 			minimizedProjectReferenceProxies = 1;
 			preferredProjectObjectVersion = 90;
 			productRefGroup = 000000000000000000000020 /* Products */;
+			packageReferences = (
+				FA0000000000000000000001 /* XCRemoteSwiftPackageReference "FluidAudio" */,
+			);
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
@@ -604,6 +612,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		FA0000000000000000000001 /* XCRemoteSwiftPackageReference "FluidAudio" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/FluidInference/FluidAudio.git";
+			requirement = {
+				kind = exactVersion;
+				version = 0.14.7;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		FA0000000000000000000002 /* FluidAudio */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = FA0000000000000000000001 /* XCRemoteSwiftPackageReference "FluidAudio" */;
+			productName = FluidAudio;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 000000000000000000000000 /* Project object */;
 }
