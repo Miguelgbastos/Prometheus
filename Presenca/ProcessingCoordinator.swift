@@ -46,6 +46,10 @@ nonisolated enum ProcessingJobResumePolicy {
     }
 }
 
+nonisolated enum ProcessingJobRecoveryPolicy {
+    static let interruptedMessage = "O processamento foi interrompido. O progresso salvo será retomado quando possível."
+}
+
 @MainActor
 final class TranscriptionWorkerGate {
     private(set) var isRunning = false
@@ -246,13 +250,17 @@ final class ProcessingCoordinator {
         resources: ProcessingResourceSnapshot,
         locale: Locale?
     ) async {
-        // Um processo não sobrevive ao encerramento do app. Ao reabrir, um
-        // job que ficou marcado como processing volta à fila em vez de deixar
-        // a reunião presa em um estado que não possui worker ativo.
+        // Um processo não sobrevive ao encerramento do app. Ao reabrir,
+        // registramos a interrupção como uma falha recuperável, em vez de
+        // simplesmente recolocar o job na fila. Assim ela respeita o mesmo
+        // limite de tentativas automáticas das demais falhas e não entra em
+        // ciclo infinito caso uma etapa volte a travar a cada inicialização.
         var recoveredStaleJob = false
         for job in recording.processingJobs where job.state == .processing && !activeRecordingIDs.contains(recording.id) {
-            job.stateRaw = JobState.queued.rawValue
-            job.completedAt = nil
+            job.stateRaw = JobState.failed.rawValue
+            job.completedAt = .now
+            job.lastErrorMessage = ProcessingJobRecoveryPolicy.interruptedMessage
+            job.lastErrorRetryable = true
             recoveredStaleJob = true
         }
         if recoveredStaleJob { try? modelContext.save() }

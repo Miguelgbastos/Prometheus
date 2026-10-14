@@ -63,6 +63,9 @@ Já implementado e validado por testes automatizados no aparelho:
 - watchdog do job inteiro, com prazo proporcional entre cinco e vinte minutos;
   se uma preparação de recursos ou etapa opcional travar, o checkpoint é
   preservado e a tentativa volta como recuperável em vez de permanecer ativa;
+- recuperação de job interrompido com o mesmo limite de três novas tentativas
+  automáticas das demais falhas; isso impede ciclos infinitos depois de o
+  sistema encerrar o app, sem apagar o checkpoint;
 - diarização opcional, resultados versionados e análise local estruturada em
   chunks, sem descartar a transcrição se a diarização não estiver disponível.
 

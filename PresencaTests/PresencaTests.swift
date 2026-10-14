@@ -36,6 +36,22 @@ struct PresencaTests {
         ))
     }
 
+    @Test func interruptedJobsUseTheSameBoundedAutomaticRetryPolicy() {
+        #expect(ProcessingJobRecoveryPolicy.interruptedMessage.contains("interrompido"))
+        #expect(ProcessingJobResumePolicy.shouldAutomaticallyResume(
+            state: .failed,
+            errorIsRetryable: true,
+            pipelineVersion: TranscriptionPipelineVersion.current,
+            automaticResumeAttempts: 2
+        ))
+        #expect(!ProcessingJobResumePolicy.shouldAutomaticallyResume(
+            state: .failed,
+            errorIsRetryable: true,
+            pipelineVersion: TranscriptionPipelineVersion.current,
+            automaticResumeAttempts: ProcessingJobResumePolicy.maximumAutomaticResumes
+        ))
+    }
+
     @Test func processingProfilesKeepTheirStoredValues() {
         #expect(ProcessingProfile(rawValue: "efficient") == .efficient)
         #expect(ProcessingProfile(rawValue: "balanced") == .balanced)
