@@ -18,11 +18,11 @@ nonisolated enum ProcessingJobWatchdogPolicy {
     }
 
     static func hasExpired(
-        startedAt: Date,
+        lastActivityAt: Date,
         audioDuration: TimeInterval,
         now: Date = .now
     ) -> Bool {
-        now.timeIntervalSince(startedAt) >= timeout(forAudioDuration: audioDuration)
+        now.timeIntervalSince(lastActivityAt) >= timeout(forAudioDuration: audioDuration)
     }
 }
 
@@ -85,6 +85,7 @@ private final class TranscriptionCallbackSink {
     }
 
     func transcriptionProgress(_ value: Double, label: String) {
+        job.lastActivityAt = .now
         coordinator?.applyTranscriptionProgress(
             value,
             label: label,
@@ -95,6 +96,7 @@ private final class TranscriptionCallbackSink {
     func persistTranscriptionCheckpoint(
         _ checkpoint: TranscriptionCheckpoint
     ) throws {
+        job.lastActivityAt = .now
         job.transcriptionCheckpointData = try JSONEncoder().encode(checkpoint)
         try modelContext.save()
         coordinator?.updateLiveTranscript(
@@ -108,6 +110,7 @@ private final class TranscriptionCallbackSink {
     }
 
     func diarizationProgress(_ value: Double, label: String) {
+        job.lastActivityAt = .now
         coordinator?.applyDiarizationProgress(
             value,
             label: label,
@@ -118,6 +121,7 @@ private final class TranscriptionCallbackSink {
     func persistDiarizationCheckpoint(
         _ checkpoint: DiarizationCheckpoint
     ) throws {
+        job.lastActivityAt = .now
         job.diarizationCheckpointData = try JSONEncoder().encode(checkpoint)
         try modelContext.save()
     }
@@ -536,27 +540,30 @@ final class ProcessingCoordinator {
         job.stateRaw = JobState.processing.rawValue
         job.deferralReasonRaw = nil
         job.startedAt = .now
+        job.lastActivityAt = .now
         job.completedAt = nil
         job.lastErrorMessage = nil
         job.lastErrorRetryable = nil
         if job.modelContext == nil { modelContext.insert(job) }
         try? modelContext.save()
         let watchdogTask = Task { @MainActor [weak self, weak job] in
-            do {
-                try await Task.sleep(for: .seconds(
-                    ProcessingJobWatchdogPolicy.timeout(
-                        forAudioDuration: recording.duration
-                    )
-                ))
-            } catch {
-                return
+            // O cronômetro é deliberadamente menor que o prazo de inatividade.
+            // Assim, uma reunião longa pode continuar além de vinte minutos
+            // enquanto produz checkpoints ou atualizações reais de progresso,
+            // mas um provider parado ainda é recuperado automaticamente.
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: .seconds(30))
+                } catch {
+                    return
+                }
+                guard let self, let job, job.state == .processing else { return }
+                self.expireProcessingJobIfNeeded(
+                    job,
+                    recording: recording,
+                    in: modelContext
+                )
             }
-            guard !Task.isCancelled, let self, let job else { return }
-            self.expireProcessingJobIfNeeded(
-                job,
-                recording: recording,
-                in: modelContext
-            )
         }
         defer { watchdogTask.cancel() }
         let callbackSink = TranscriptionCallbackSink(
@@ -733,9 +740,9 @@ final class ProcessingCoordinator {
         in modelContext: ModelContext
     ) {
         guard job.state == .processing,
-              let startedAt = job.startedAt,
+              let lastActivityAt = job.lastActivityAt ?? job.startedAt,
               ProcessingJobWatchdogPolicy.hasExpired(
-                  startedAt: startedAt,
+                  lastActivityAt: lastActivityAt,
                   audioDuration: recording.duration
               ) else { return }
         let message = TranscriptionError.timedOut.localizedDescription

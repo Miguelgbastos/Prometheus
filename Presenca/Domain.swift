@@ -271,6 +271,9 @@ final class ProcessingJob {
     var pipelineVersion: String?
     var deferralReasonRaw: String?
     var startedAt: Date?
+    /// Última evidência de progresso do pipeline. Opcional para migrar jobs
+    /// iniciados antes do watchdog sensível a atividade.
+    var lastActivityAt: Date?
     var completedAt: Date?
     /// Checkpoint Codable dos trechos concluídos. É opcional para migrar sem
     /// invalidar jobs criados por versões anteriores do app.
@@ -297,6 +300,7 @@ final class ProcessingJob {
         self.pipelineVersion = "1"
         self.deferralReasonRaw = nil
         self.startedAt = nil
+        self.lastActivityAt = nil
         self.completedAt = nil
         self.transcriptionCheckpointData = nil
         self.lastErrorMessage = nil
