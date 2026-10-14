@@ -173,6 +173,9 @@ final class CaptureBenchmarkRecorder {
         let totalBackgroundDuration: TimeInterval
         /// Maior intervalo contínuo em segundo plano, usado no cenário longo.
         let longestBackgroundDuration: TimeInterval
+        /// Indica que a captura foi encerrada enquanto permanecia em segundo
+        /// plano, por exemplo pelo botão da Atividade Ao Vivo.
+        let endedWhileInBackground: Bool
         let interruptionCount: Int
         let routeChangeCount: Int
     }
@@ -305,18 +308,24 @@ final class CaptureBenchmarkRecorder {
         guard enabled, let sessionID, let startedAt, let capture else { return nil }
         record(recordedDuration: duration, resources: resources, route: route, force: true)
         recordEvent("recordingStopped", route: route)
+        let endedAt = Date.now
         let values = try recordingURL.resourceValues(forKeys: [.fileSizeKey])
         let audio = AudioSummary(
             fileName: recordingURL.lastPathComponent,
             duration: duration,
             fileSizeBytes: Int64(values.fileSize ?? 0)
         )
-        let metrics = Self.metrics(for: samples, events: events, duration: duration)
+        let metrics = Self.metrics(
+            for: samples,
+            events: events,
+            duration: duration,
+            observationEndedAt: endedAt
+        )
         let report = Report(
-            schemaVersion: 7,
+            schemaVersion: 8,
             sessionID: sessionID,
             startedAt: startedAt,
-            endedAt: .now,
+            endedAt: endedAt,
             scenario: scenario,
             environment: Self.runtimeEnvironment(),
             capture: capture,
@@ -410,7 +419,8 @@ final class CaptureBenchmarkRecorder {
     nonisolated static func metrics(
         for samples: [Sample],
         events: [Event],
-        duration: TimeInterval
+        duration: TimeInterval,
+        observationEndedAt: Date? = nil
     ) -> Metrics {
         let validBatteryLevels = samples.map(\.batteryLevel).filter { $0 >= 0 }
         let batteryStart = validBatteryLevels.first
@@ -426,7 +436,10 @@ final class CaptureBenchmarkRecorder {
         let cpuValues = samples.map(\.processCPUPercent)
         let memoryValues = samples.map(\.processResidentMemoryBytes)
         let names = Set(events.map(\.name))
-        let backgroundIntervals = backgroundIntervals(in: events)
+        let backgroundEvidence = backgroundIntervals(
+            in: events,
+            observationEndedAt: observationEndedAt
+        )
 
         return Metrics(
             batteryStart: batteryStart,
@@ -441,8 +454,9 @@ final class CaptureBenchmarkRecorder {
             peakResidentMemoryBytes: memoryValues.max() ?? 0,
             enteredBackground: names.contains("enteredBackground"),
             returnedToForeground: names.contains("returnedToForeground"),
-            totalBackgroundDuration: backgroundIntervals.reduce(0, +),
-            longestBackgroundDuration: backgroundIntervals.max() ?? 0,
+            totalBackgroundDuration: backgroundEvidence.durations.reduce(0, +),
+            longestBackgroundDuration: backgroundEvidence.durations.max() ?? 0,
+            endedWhileInBackground: backgroundEvidence.endedWhileInBackground,
             interruptionCount: events.filter { $0.name.hasPrefix("interruption:") }.count,
             routeChangeCount: events.filter { $0.name.hasPrefix("routeChanged:") }.count
         )
@@ -469,8 +483,8 @@ final class CaptureBenchmarkRecorder {
             unmetCriteria.append("A duração final ficou abaixo do cenário planejado.")
         }
         if scenario.requiresBackgroundRoundTrip,
-           (!metrics.enteredBackground || !metrics.returnedToForeground) {
-            unmetCriteria.append("O cenário exige entrada e retorno do segundo plano.")
+           (!metrics.enteredBackground || (!metrics.returnedToForeground && !metrics.endedWhileInBackground)) {
+            unmetCriteria.append("O cenário exige entrada no segundo plano e retorno ou encerramento seguro.")
         }
         if scenario.requiresBackgroundRoundTrip,
            let minimumDuration = scenario.minimumDuration,
@@ -507,9 +521,12 @@ final class CaptureBenchmarkRecorder {
         }
     }
 
-    /// Pareia apenas eventos completos. Se o app for encerrado em segundo
-    /// plano, o checkpoint permanece disponível, mas não aprova o cenário.
-    nonisolated private static func backgroundIntervals(in events: [Event]) -> [TimeInterval] {
+    /// Pareia os eventos do ciclo de vida. Se a captura for encerrada pela
+    /// Atividade Ao Vivo ainda bloqueada, o instante final fecha o intervalo.
+    nonisolated private static func backgroundIntervals(
+        in events: [Event],
+        observationEndedAt: Date?
+    ) -> (durations: [TimeInterval], endedWhileInBackground: Bool) {
         var enteredAt: Date?
         var intervals: [TimeInterval] = []
         for event in events.sorted(by: { $0.occurredAt < $1.occurredAt }) {
@@ -520,7 +537,11 @@ final class CaptureBenchmarkRecorder {
                 enteredAt = nil
             }
         }
-        return intervals
+        if let start = enteredAt, let observationEndedAt {
+            intervals.append(max(0, observationEndedAt.timeIntervalSince(start)))
+            return (intervals, true)
+        }
+        return (intervals, false)
     }
 
     nonisolated private static func hardwareIdentifier() -> String {

@@ -41,6 +41,10 @@ se houver um intervalo com a tela bloqueada de praticamente toda a duração
 planejada (tolerância de dois minutos), evitando aprovar uma ida rápida ao
 segundo plano como evidência de captura longa.
 
+Encerrar pela Atividade Ao Vivo enquanto a tela continua bloqueada também fecha
+esse intervalo no relatório. Assim, o teste não exige abrir o app apenas para
+parar a captura e não perde a evidência da sessão real.
+
 ### Exceção de execução autorizada
 
 O desenvolvimento dos componentes locais posteriores foi autorizado antes de

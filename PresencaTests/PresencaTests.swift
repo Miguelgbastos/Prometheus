@@ -583,7 +583,7 @@ struct PresencaTests {
         decoder.dateDecodingStrategy = .iso8601
         let report = try decoder.decode(CaptureBenchmarkRecorder.Report.self, from: Data(contentsOf: reportURL))
 
-        #expect(report.schemaVersion == 7)
+        #expect(report.schemaVersion == 8)
         #expect(report.sessionID == sessionID)
         #expect(report.capture.format == "AAC in MPEG-4 (.m4a)")
         #expect(report.audio.fileName == "original.m4a")
@@ -599,6 +599,7 @@ struct PresencaTests {
         #expect(report.metrics.interruptionCount == 1)
         #expect(report.metrics.totalBackgroundDuration == 0)
         #expect(report.metrics.longestBackgroundDuration == 0)
+        #expect(!report.metrics.endedWhileInBackground)
         #expect(report.metrics.peakResidentMemoryBytes >= report.metrics.averageResidentMemoryBytes)
         #expect(report.scenario == .adHoc)
         #expect(report.assessment.outcome == .captured)
@@ -658,6 +659,7 @@ struct PresencaTests {
         #expect(metrics.returnedToForeground)
         #expect(metrics.totalBackgroundDuration == 250)
         #expect(metrics.longestBackgroundDuration == 200)
+        #expect(!metrics.endedWhileInBackground)
         #expect(metrics.interruptionCount == 1)
         #expect(metrics.routeChangeCount == 1)
     }
@@ -698,7 +700,7 @@ struct PresencaTests {
         #expect(CaptureBenchmarkRecorder.assessment(for: .twoMinutes, audio: audio, samples: samples, metrics: metrics).outcome == .passed)
         let lockedAssessment = CaptureBenchmarkRecorder.assessment(for: .twoHoursLocked, audio: audio, samples: samples, metrics: metrics)
         #expect(lockedAssessment.outcome == .incomplete)
-        #expect(lockedAssessment.unmetCriteria.contains("O cenário exige entrada e retorno do segundo plano."))
+        #expect(lockedAssessment.unmetCriteria.contains("O cenário exige entrada no segundo plano e retorno ou encerramento seguro."))
 
         let longSamples = [
             CaptureBenchmarkRecorder.Sample(
@@ -733,6 +735,18 @@ struct PresencaTests {
 
         #expect(longMetrics.longestBackgroundDuration == 7_080)
         #expect(CaptureBenchmarkRecorder.assessment(for: .twoHoursLocked, audio: longAudio, samples: longSamples, metrics: longMetrics).outcome == .passed)
+
+        let stoppedWhileLocked = CaptureBenchmarkRecorder.metrics(
+            for: longSamples,
+            events: [
+                CaptureBenchmarkRecorder.Event(occurredAt: Date(timeIntervalSince1970: 1_060), name: "enteredBackground", route: route)
+            ],
+            duration: 7_200,
+            observationEndedAt: Date(timeIntervalSince1970: 8_200)
+        )
+        #expect(stoppedWhileLocked.endedWhileInBackground)
+        #expect(stoppedWhileLocked.longestBackgroundDuration == 7_140)
+        #expect(CaptureBenchmarkRecorder.assessment(for: .twoHoursLocked, audio: longAudio, samples: longSamples, metrics: stoppedWhileLocked).outcome == .passed)
     }
 
     @Test @MainActor func transcriptSegmentsPreserveEvidenceTiming() {
