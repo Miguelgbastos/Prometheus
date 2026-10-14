@@ -658,6 +658,7 @@ struct ChunkedTranscriptionTests {
             recordingID: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
         )
         #expect(id.hasPrefix(BackgroundTranscriptionPolicy.continuedPrefix))
+        #expect(id != BackgroundTranscriptionPolicy.continuedWildcard)
         #expect(BackgroundTranscriptionPolicy.continuedWildcard.hasSuffix(".*"))
         #expect(
             BackgroundTranscriptionPolicy.continuedWildcard
