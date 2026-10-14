@@ -100,6 +100,43 @@ struct PresencaTests {
         )
     }
 
+    @Test func longAnalysisReductionStopsAndKeepsDistinctEvidence() {
+        #expect(
+            MeetingAnalysisReductionPolicy.shouldUseDeterministicMerge(
+                pass: 0,
+                inputCount: 4,
+                outputCount: 4
+            )
+        )
+        #expect(
+            MeetingAnalysisReductionPolicy.shouldUseDeterministicMerge(
+                pass: MeetingAnalysisReductionPolicy.maximumSynthesisPasses,
+                inputCount: 4,
+                outputCount: 1
+            )
+        )
+        #expect(
+            !MeetingAnalysisReductionPolicy.shouldUseDeterministicMerge(
+                pass: 0,
+                inputCount: 4,
+                outputCount: 2
+            )
+        )
+
+        let decision = MeetingAnalysisItemDraft(
+            kind: .decision,
+            text: "Aprovar o cronograma",
+            sourceTimestamp: 42
+        )
+        let merged = MeetingAnalysisReductionPolicy.merge([
+            MeetingAnalysisDraft(summary: "Primeiro bloco", items: [decision]),
+            MeetingAnalysisDraft(summary: "Segundo bloco", items: [decision])
+        ])
+
+        #expect(merged.summary == "Primeiro bloco\n\nSegundo bloco")
+        #expect(merged.items == [decision])
+    }
+
     @Test func transcriptPresentationGroupsRecognitionFragmentsIntoReadableParagraphs() {
         let evidence = [
             TranscriptEvidence(startTime: 1, endTime: 1.2, text: "Oi"),

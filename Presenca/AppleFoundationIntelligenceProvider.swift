@@ -15,6 +15,39 @@ enum LocalIntelligenceError: LocalizedError {
     }
 }
 
+/// A redução hierárquica deve sempre terminar. Em uma reunião muito longa, o
+/// modelo pode devolver tantos blocos quanto recebeu; nesse caso, insistir em
+/// outra rodada consome recursos sem aproximar o resultado de uma síntese.
+nonisolated enum MeetingAnalysisReductionPolicy {
+    static let maximumSynthesisPasses = 3
+
+    static func shouldUseDeterministicMerge(
+        pass: Int,
+        inputCount: Int,
+        outputCount: Int
+    ) -> Bool {
+        pass >= maximumSynthesisPasses || outputCount >= inputCount
+    }
+
+    static func merge(_ analyses: [MeetingAnalysisDraft]) -> MeetingAnalysisDraft {
+        var seenItems = Set<String>()
+        let items = analyses.flatMap(\.items).filter { item in
+            let normalizedText = item.text
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+            let key = "\(item.kind.rawValue)|\(item.sourceTimestamp ?? -1)|\(normalizedText)"
+            return seenItems.insert(key).inserted
+        }
+        let summaries = analyses.map(\.summary)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return MeetingAnalysisDraft(
+            summary: summaries.joined(separator: "\n\n"),
+            items: items
+        )
+    }
+}
+
 /// Implementação local do `IntelligenceProvider`. Ela usa exclusivamente o
 /// modelo de linguagem já gerenciado pelo sistema; não faz requisições de rede
 /// nem envia transcrições a serviços externos.
@@ -81,10 +114,14 @@ actor AppleFoundationIntelligenceProvider: IntelligenceProvider {
         _ analyses: [MeetingAnalysisDraft],
         model: SystemLanguageModel,
         profile: ProcessingProfile,
-        tokenBudget: Int
+        tokenBudget: Int,
+        pass: Int = 0
     ) async throws -> MeetingAnalysisDraft {
         guard analyses.count > 1 else {
             return analyses.first ?? MeetingAnalysisDraft(summary: "", items: [])
+        }
+        guard pass < MeetingAnalysisReductionPolicy.maximumSynthesisPasses else {
+            return MeetingAnalysisReductionPolicy.merge(analyses)
         }
 
         let evidence = analyses.enumerated().map { index, analysis in
@@ -96,7 +133,20 @@ actor AppleFoundationIntelligenceProvider: IntelligenceProvider {
         }
         let batches = try await chunker.chunks(for: evidence, model: model, tokenBudget: tokenBudget)
         let reduced = try await analyze(chunks: batches, model: model, profile: profile)
-        return try await synthesize(reduced, model: model, profile: profile, tokenBudget: tokenBudget)
+        if MeetingAnalysisReductionPolicy.shouldUseDeterministicMerge(
+            pass: pass,
+            inputCount: analyses.count,
+            outputCount: reduced.count
+        ) {
+            return MeetingAnalysisReductionPolicy.merge(reduced)
+        }
+        return try await synthesize(
+            reduced,
+            model: model,
+            profile: profile,
+            tokenBudget: tokenBudget,
+            pass: pass + 1
+        )
     }
 
     private func generateAnalysis(
