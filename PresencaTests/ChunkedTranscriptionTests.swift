@@ -583,6 +583,41 @@ struct ChunkedTranscriptionTests {
         #expect(coordinator.pendingWorkRevision == initialRevision + 1)
     }
 
+    @Test @MainActor func savingARecordingImmediatelyAppliesItsProcessingPolicy() async throws {
+        let container = try makeModelContainer()
+        let context = ModelContext(container)
+        let recording = Recording(
+            title: "Reunião com agenda manual",
+            duration: 120,
+            originalAudioPath: "OriginalAudio/manual.m4a"
+        )
+        context.insert(recording)
+        let coordinator = ProcessingCoordinator()
+
+        await coordinator.startAfterRecordingIsSaved(
+            recording: recording,
+            in: context,
+            profile: .balanced,
+            preference: .iPhoneFirst,
+            policy: ProcessingPolicyConfiguration(
+                schedule: .manual,
+                deferBelowTwentyPercent: true
+            ),
+            resources: ProcessingResourceSnapshot(
+                batteryLevel: 0.8,
+                isOnExternalPower: false,
+                isOnWiFi: true,
+                lowPowerModeEnabled: false,
+                thermalState: .nominal
+            ),
+            locale: Locale(identifier: "pt-BR")
+        )
+
+        #expect(recording.processingJobs.count == 1)
+        #expect(recording.processingJobs[0].state == .waitingForManual)
+        #expect(recording.processingJobs[0].deferralReason == .manualSchedule)
+    }
+
     @Test @MainActor func appWorkerGateAllowsOnlyOneTranscriptionLoop() {
         let gate = TranscriptionWorkerGate()
         #expect(gate.acquire())
