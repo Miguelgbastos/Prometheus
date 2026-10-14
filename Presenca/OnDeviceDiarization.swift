@@ -264,7 +264,7 @@ actor FluidAudioDiarizationProvider: DiarizationProvider {
         return DiarizationDraft(segments: segments)
     }
 
-    private static func bestMatch(
+    nonisolated private static func bestMatch(
         for embedding: [Float],
         profiles: [String: [Float]]
     ) -> (id: String, similarity: Double)? {
@@ -276,7 +276,10 @@ actor FluidAudioDiarizationProvider: DiarizationProvider {
         .max { $0.1 < $1.1 }
     }
 
-    private static func cosine(_ lhs: [Float], _ rhs: [Float]) -> Double {
+    nonisolated private static func cosine(
+        _ lhs: [Float],
+        _ rhs: [Float]
+    ) -> Double {
         var dot = 0.0
         var lhsNorm = 0.0
         var rhsNorm = 0.0
@@ -289,7 +292,10 @@ actor FluidAudioDiarizationProvider: DiarizationProvider {
         return dot / (sqrt(lhsNorm) * sqrt(rhsNorm))
     }
 
-    private static func average(_ lhs: [Float], _ rhs: [Float]) -> [Float] {
+    nonisolated private static func average(
+        _ lhs: [Float],
+        _ rhs: [Float]
+    ) -> [Float] {
         guard lhs.count == rhs.count, !lhs.isEmpty else { return rhs }
         return zip(lhs, rhs).map { ($0 + $1) / 2 }
     }
