@@ -140,15 +140,19 @@ final class TranscriptionBackgroundTaskManager {
         request.requiresExternalPower = BackgroundTranscriptionPolicy.automaticRequiresExternalPower
         request.requiresNetworkConnectivity = false
         request.earliestBeginDate = Date(timeIntervalSinceNow: 60)
-        do {
-            try BGTaskScheduler.shared.submit(request)
-            automaticRequestPending = true
-        } catch {
-            automaticRequestPending = false
+        automaticRequestPending = true
+
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await self.submit(request)
+            } catch {
+                self.automaticRequestPending = false
+            }
         }
     }
 
-    func submitUserInitiated(recordingID: UUID) -> Bool {
+    func submitUserInitiated(recordingID: UUID) async -> Bool {
         let identifier = BackgroundTranscriptionPolicy.continuedIdentifier(recordingID: recordingID)
         let request = BGContinuedProcessingTaskRequest(
             identifier: identifier,
@@ -157,10 +161,18 @@ final class TranscriptionBackgroundTaskManager {
         )
         request.strategy = .fail
         do {
-            try BGTaskScheduler.shared.submit(request)
+            try await submit(request)
             return true
         } catch {
             return false
+        }
+    }
+
+    private func submit(_ request: BGTaskRequest) async throws {
+        if #available(iOS 27.0, *) {
+            try await BGTaskScheduler.shared.submitTaskRequest(request)
+        } else {
+            try BGTaskScheduler.shared.submit(request)
         }
     }
 

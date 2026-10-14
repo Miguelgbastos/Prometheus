@@ -652,9 +652,9 @@ struct MeetingDetailView: View {
         Button("Processar agora") {
             Task {
                 resources.refresh()
-                if !TranscriptionBackgroundTaskManager.shared.submitUserInitiated(
+                if !(await TranscriptionBackgroundTaskManager.shared.submitUserInitiated(
                     recordingID: recording.id
-                ) {
+                )) {
                     let profile = ProcessingProfile(rawValue: profileRaw) ?? .balanced
                     await processing.processNow(
                         recording: recording,
