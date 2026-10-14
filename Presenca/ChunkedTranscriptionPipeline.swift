@@ -371,7 +371,7 @@ actor ChunkedTranscriptionEngine {
                         }
                     }
                 }
-                guard checkpoint.chunks[position].isCompleted else {
+                if !checkpoint.chunks[position].isCompleted {
                     checkpoint.chunks[position].attempts = attempts
                     checkpoint.chunks[position].lastErrorMessage =
                         TranscriptionError.serviceInterrupted.localizedDescription
