@@ -66,6 +66,23 @@ Já implementado e validado por testes automatizados no aparelho:
 Esses itens passaram na suíte automatizada no iPhone. Eles não contam como
 evidência dos cenários físicos de áudio do Gate A.
 
+### Evidência física coletada
+
+Os relatórios completos de benchmark permanecem locais no iPhone; o resumo
+abaixo registra apenas métricas de verificação, sem áudio ou transcrição.
+
+- 14 de outubro de 2026 — cenário de 2 minutos aprovado: 137,18 s de AAC/M4A,
+  1.140.859 bytes, microfone interno, sem interrupções, estado térmico
+  nominal. A rota teve uma atualização de categoria de áudio, sem troca de
+  entrada.
+- 14 de outubro de 2026 — cenário de 5 minutos aprovado: 308,78 s de AAC/M4A,
+  2.567.058 bytes, microfone interno, sem interrupções, estado térmico
+  nominal. A rota teve uma atualização de categoria de áudio, sem troca de
+  entrada.
+
+Ainda faltam os cenários de 10 minutos e de 2 horas com a tela bloqueada,
+incluindo a evidência de rota Bluetooth e recuperação.
+
 ## Próximo após a instrumentação do Gate A
 
 - Executar e registrar os benchmarks físicos antes de declarar o Gate A
