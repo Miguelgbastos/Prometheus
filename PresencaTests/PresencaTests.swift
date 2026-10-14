@@ -80,6 +80,12 @@ struct PresencaTests {
         #expect(PlaybackTimeline.remaining(position: 120, duration: 90) == 0)
     }
 
+    @Test func routeRemovalOnlyPausesWhenNoInputRemainsAvailable() {
+        #expect(AudioRouteRecoveryPolicy.decision(inputWasRemoved: false, inputIsAvailable: false) == .continueRecording)
+        #expect(AudioRouteRecoveryPolicy.decision(inputWasRemoved: true, inputIsAvailable: true) == .continueRecording)
+        #expect(AudioRouteRecoveryPolicy.decision(inputWasRemoved: true, inputIsAvailable: false) == .pauseAndAwaitInput)
+    }
+
     @Test func legacyAbsoluteAudioPathsResolveInsideTheCurrentApplicationSupportDirectory() {
         let legacyPath = "/var/mobile/Containers/Data/Application/OLD-ID/Library/Application Support/OriginalAudio/reuniao.m4a"
         let resolved = RecordingFileManager.resolvedURL(for: legacyPath)

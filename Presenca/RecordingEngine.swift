@@ -283,12 +283,24 @@ final class RecordingEngine: NSObject {
         case .doNotResume:
             guard case .interrupted = state else { return }
             statusNotice = "O sistema não recomenda retomar ainda. A gravação permanece preservada."
-        case .routeChanged(let reason, let inputWasRemoved):
+        case .routeChanged(let reason, let inputWasRemoved, let inputIsAvailable):
             guard state == .recording || state == .paused || state == .interrupted else { return }
             captureBenchmark.recordEvent("routeChanged: \(reason)", route: .current())
-            if inputWasRemoved {
+            switch AudioRouteRecoveryPolicy.decision(
+                inputWasRemoved: inputWasRemoved,
+                inputIsAvailable: inputIsAvailable
+            ) {
+            case .continueRecording where inputWasRemoved:
                 captureBenchmark.recordInterruption("Rota de entrada removida", route: .current())
                 statusNotice = "O dispositivo de áudio foi removido. A gravação continua usando a rota disponível."
+            case .pauseAndAwaitInput:
+                guard case .recording = state else { return }
+                pause(reason: "Pausada porque não há entrada de áudio disponível")
+                state = .interrupted
+                statusNotice = "A entrada de áudio foi removida. Conecte ou selecione um microfone e toque em Retomar."
+                liveActivity.interrupt(elapsed: elapsed)
+            case .continueRecording:
+                break
             }
         case .mediaServicesReset:
             guard case .recording = state else { return }
