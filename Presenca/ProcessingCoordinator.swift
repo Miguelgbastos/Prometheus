@@ -2,7 +2,7 @@ import Foundation
 import SwiftData
 
 nonisolated enum TranscriptionPipelineVersion {
-    static let current = "5"
+    static let current = "6"
 }
 
 nonisolated enum ProcessingJobResumePolicy {
@@ -276,10 +276,16 @@ final class ProcessingCoordinator {
         recording.processingJobs
             .filter { $0.state == .failed }
             .forEach {
-                let shouldRestartAllChunks = !($0.lastErrorRetryable ?? false)
+                let wasRetryable = $0.lastErrorRetryable ?? false
+                var checkpoint = $0.transcriptionCheckpointData.flatMap {
+                    try? JSONDecoder().decode(TranscriptionCheckpoint.self, from: $0)
+                }
+                let resetPendingChunks = checkpoint?.resetIncompleteChunksForManualRetry() ?? false
                 $0.automaticResumeAttempts = 0
                 $0.lastErrorRetryable = true
-                if shouldRestartAllChunks {
+                if resetPendingChunks, let checkpoint {
+                    $0.transcriptionCheckpointData = try? JSONEncoder().encode(checkpoint)
+                } else if !wasRetryable {
                     $0.transcriptionCheckpointData = nil
                 }
             }
