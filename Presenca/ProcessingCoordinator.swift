@@ -646,6 +646,14 @@ final class ProcessingCoordinator {
             transcriptionState = .completed
             transcriptionProgress = 1
             transcriptionProgressLabel = diarizationNotice ?? "Transcrição concluída"
+            // A atividade contínua do sistema precisa receber a conclusão
+            // explícita. Sem isso, uma diarização opcional indisponível podia
+            // deixar a Live Activity em 75% apesar de a transcrição estar salva.
+            TranscriptionBackgroundTaskManager.shared.updateProgress(
+                recordingID: recording.id,
+                fraction: 1,
+                label: transcriptionProgressLabel
+            )
         } catch is CancellationError {
             job.stateRaw = JobState.queued.rawValue
             job.completedAt = nil
