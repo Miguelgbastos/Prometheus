@@ -67,7 +67,7 @@ nonisolated protocol SpeechChunkRecognizing: Sendable {
         audioURL: URL,
         locale: Locale,
         timeout: TimeInterval,
-        progress: @escaping @MainActor @Sendable (TimeInterval) -> Void
+        progress: @escaping @MainActor @Sendable (TimeInterval, RecognizedAudioChunk?) -> Void
     ) async throws -> RecognizedAudioChunk
 }
 
@@ -210,6 +210,17 @@ nonisolated enum TranscriptionErrorMapper {
     }
 }
 
+@MainActor
+private final class ChunkLiveProgressState {
+    private var latestElapsed: TimeInterval = -1
+
+    func accepts(_ elapsed: TimeInterval) -> Bool {
+        guard elapsed >= latestElapsed else { return false }
+        latestElapsed = elapsed
+        return true
+    }
+}
+
 actor ChunkedTranscriptionEngine {
     private let recognizer: any SpeechChunkRecognizing
     private let materializer: any AudioChunkMaterializing
@@ -239,7 +250,8 @@ actor ChunkedTranscriptionEngine {
         locale: Locale,
         checkpoint initialCheckpoint: TranscriptionCheckpoint?,
         progress: @escaping @MainActor @Sendable (Double, String) -> Void,
-        checkpointUpdated: @escaping @MainActor @Sendable (TranscriptionCheckpoint) throws -> Void
+        checkpointUpdated: @escaping @MainActor @Sendable (TranscriptionCheckpoint) throws -> Void,
+        liveResult: @escaping @MainActor @Sendable (RecognizedAudioChunk) -> Void = { _ in }
     ) async throws -> ChunkedTranscriptionOutput {
         let plans = chunkingPolicy.chunks(for: audio.duration)
         guard !plans.isEmpty else { throw TranscriptionError.unreadableAudio }
@@ -289,11 +301,16 @@ actor ChunkedTranscriptionEngine {
                     attempts += 1
 
                     do {
+                        let completedResults = checkpoint.chunks.compactMap(\.result)
+                        let liveProgressState = await MainActor.run {
+                            ChunkLiveProgressState()
+                        }
                         let recognized = try await recognizer.recognize(
                             audioURL: prepared.url,
                             locale: locale,
                             timeout: TranscriptionTimeoutPolicy.timeout(forAudioDuration: plan.duration),
-                            progress: { elapsed in
+                            progress: { elapsed, partial in
+                                guard liveProgressState.accepts(elapsed) else { return }
                                 let absoluteTime = max(
                                     plan.contentStart,
                                     min(audio.duration, plan.audioStart + max(0, elapsed))
@@ -303,6 +320,17 @@ actor ChunkedTranscriptionEngine {
                                     value,
                                     "Trecho \(position + 1) de \(plans.count) • \(Self.clock(absoluteTime)) de \(Self.clock(audio.duration))"
                                 )
+                                if let partial {
+                                    let partialCheckpoint = Self.offsetAndTrim(
+                                        partial,
+                                        for: plan
+                                    )
+                                    let merged = TranscriptChunkMerger.merge(
+                                        completedResults + [partialCheckpoint],
+                                        audioDuration: audio.duration
+                                    )
+                                    liveResult(merged)
+                                }
                             }
                         )
                         checkpoint.chunks[position].attempts += attempts
@@ -402,9 +430,14 @@ nonisolated enum TranscriptChunkMerger {
         audioDuration: TimeInterval
     ) -> RecognizedAudioChunk {
         var segments: [TranscriptSegmentDraft] = []
-        var text = ""
+        var fallbackText = ""
+        var hasUntimedContent = false
 
         for chunk in chunks {
+            if chunk.segments.isEmpty,
+               !chunk.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                hasUntimedContent = true
+            }
             for segment in chunk.segments {
                 guard !isDuplicate(segment, in: segments) else { continue }
                 segments.append(
@@ -417,11 +450,17 @@ nonisolated enum TranscriptChunkMerger {
                     )
                 )
             }
-            text = mergeText(text, with: chunk.text)
+            fallbackText = mergeText(fallbackText, with: chunk.text)
         }
+        let ordered = segments.sorted { $0.startTime < $1.startTime }
+        let text = ordered.isEmpty || hasUntimedContent
+            ? fallbackText
+            : ordered.reduce(into: "") { result, segment in
+                result = appendWord(segment.text, to: result)
+            }
         return RecognizedAudioChunk(
             text: text,
-            segments: segments.sorted { $0.startTime < $1.startTime }
+            segments: ordered
         )
     }
 
@@ -430,9 +469,20 @@ nonisolated enum TranscriptChunkMerger {
         in existing: [TranscriptSegmentDraft]
     ) -> Bool {
         existing.suffix(12).contains {
-            abs($0.startTime - candidate.startTime) < 0.75
+            let timingMatches = min($0.endTime, candidate.endTime)
+                >= max($0.startTime, candidate.startTime) - 0.15
+            return timingMatches
                 && normalized($0.text) == normalized(candidate.text)
         }
+    }
+
+    private static func appendWord(_ word: String, to text: String) -> String {
+        guard !text.isEmpty else { return word }
+        guard let first = word.unicodeScalars.first,
+              CharacterSet.punctuationCharacters.contains(first) else {
+            return text + " " + word
+        }
+        return text + word
     }
 
     private static func mergeText(_ accumulated: String, with incoming: String) -> String {

@@ -13,6 +13,7 @@ struct RecordView: View {
     @Environment(ProcessingCoordinator.self) private var processing
     @AppStorage("processingProfile") private var profileRaw = ProcessingProfile.balanced.rawValue
     @AppStorage("processingPreference") private var preferenceRaw = ProcessingPreference.iPhoneFirst.rawValue
+    @AppStorage("expectedSpeakerCount") private var expectedSpeakerCount = 0
 
     var body: some View {
         NavigationStack {
@@ -106,6 +107,9 @@ struct RecordView: View {
             originalAudioPath: RecordingFileManager.persistentPath(for: pendingDraft.url)
         )
         let asset = RecordingFileManager.makeAsset(for: pendingDraft)
+        recording.expectedSpeakerCount = expectedSpeakerCount == 0
+            ? nil
+            : expectedSpeakerCount
         asset.recording = recording
         recording.audioAsset = asset
         modelContext.insert(recording)
@@ -329,8 +333,15 @@ struct MeetingDetailView: View {
                 if let transcript = latestTranscript {
                     MeetingTranscriptView(
                         transcript: transcript,
-                        recordingDuration: recording.duration,
                         speakers: recording.speakers,
+                        onSeek: { playback.play(audio: audioDescriptor, from: $0) }
+                    )
+                } else if processing.liveRecordingID == recording.id,
+                          !processing.liveTranscriptText.isEmpty {
+                    FlowingTranscriptView(
+                        fallbackText: processing.liveTranscriptText,
+                        evidence: liveTranscriptEvidence,
+                        participantNames: participantNames,
                         onSeek: { playback.play(audio: audioDescriptor, from: $0) }
                     )
                 } else {
@@ -338,15 +349,29 @@ struct MeetingDetailView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            Section("Participantes") {
+            Section("Falantes") {
                 if recording.speakers.isEmpty {
-                    Text("Adicione nomes e associe-os manualmente aos trechos da transcrição.")
+                    Text("Adicione os nomes das pessoas presentes nesta reunião.")
                         .foregroundStyle(.secondary)
                 } else {
                     Text(recording.speakers.map { $0.displayName.isEmpty ? $0.localLabel : $0.displayName }.joined(separator: ", "))
                         .foregroundStyle(.secondary)
                 }
-                NavigationLink("Gerenciar participantes") { ParticipantsView(recording: recording) }
+                NavigationLink("Gerenciar falantes") {
+                    ParticipantsView(
+                        recording: recording,
+                        onPlaySample: { start, duration in
+                            playback.play(audio: audioDescriptor, from: start)
+                            Task {
+                                try? await Task.sleep(for: .seconds(duration))
+                                if playback.elapsed >= start,
+                                   playback.elapsed <= start + duration + 1 {
+                                    playback.stop()
+                                }
+                            }
+                        }
+                    )
+                }
             }
             Section("Resultados") {
                 if results.isEmpty {
@@ -529,6 +554,26 @@ struct MeetingDetailView: View {
 
     private var latestTranscript: Transcript? {
         recording.transcripts.max { $0.createdAt < $1.createdAt }
+    }
+
+    private var liveTranscriptEvidence: [TranscriptEvidence] {
+        let names = Dictionary(uniqueKeysWithValues: recording.speakers.map {
+            ($0.id, $0.displayName.isEmpty ? $0.localLabel : $0.displayName)
+        })
+        processing.liveTranscriptSegments.map {
+            TranscriptEvidence(
+                startTime: $0.startTime,
+                endTime: $0.endTime,
+                text: $0.text,
+                speakerName: $0.speakerID.flatMap { names[$0] }
+            )
+        }
+    }
+
+    private var participantNames: [String] {
+        recording.speakers.map {
+            $0.displayName.isEmpty ? $0.localLabel : $0.displayName
+        }
     }
 
     private var latestUsableTranscript: Transcript? {
@@ -728,6 +773,7 @@ struct SettingsView: View {
     @AppStorage("deferBelowTwentyPercent") private var deferBelowTwentyPercent = true
     @AppStorage("transcriptionLocale") private var transcriptionLocaleIdentifier = "pt-BR"
     @AppStorage("useSpeechAnalyzer") private var useSpeechAnalyzer = false
+    @AppStorage("expectedSpeakerCount") private var expectedSpeakerCount = 0
     @State private var capabilities = DeviceCapabilityService()
     @State private var resources = ResourceMonitor()
 
@@ -787,6 +833,17 @@ struct SettingsView: View {
                         Text("Gravação e biblioteca continuam funcionando offline.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
+                }
+                Section("Falantes") {
+                    Picker("Quantidade esperada", selection: $expectedSpeakerCount) {
+                        Text("Automático").tag(0)
+                        ForEach(1...8, id: \.self) { count in
+                            Text("\(count)").tag(count)
+                        }
+                    }
+                    Text("O modo automático é recomendado. Esta preferência é aplicada às novas reuniões.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
                 Section("Inteligência local") {
                     Label(capabilities.intelligenceStatus.userMessage, systemImage: "brain.head.profile")

@@ -36,11 +36,11 @@ nonisolated struct TranscriptSegmentDraft: Sendable, Equatable, Codable {
     let confidence: Double?
 }
 
-nonisolated struct DiarizationDraft: Sendable, Equatable {
+nonisolated struct DiarizationDraft: Sendable, Equatable, Codable {
     let segments: [DiarizationSegmentDraft]
 }
 
-nonisolated struct DiarizationSegmentDraft: Sendable, Equatable {
+nonisolated struct DiarizationSegmentDraft: Sendable, Equatable, Codable {
     let speakerID: UUID
     let startTime: TimeInterval
     let endTime: TimeInterval

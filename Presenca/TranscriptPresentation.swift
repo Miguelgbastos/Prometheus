@@ -114,6 +114,56 @@ nonisolated enum TranscriptPresentation {
         return result
     }
 
+    /// Documento contínuo: chunks e janelas de processamento não participam
+    /// da apresentação. Pausas longas e tamanho de leitura criam parágrafos
+    /// naturais, preservando o primeiro timestamp apenas para seek opcional.
+    static func flowingParagraphs(
+        from evidence: [TranscriptEvidence]
+    ) -> [TranscriptParagraph] {
+        let ordered = evidence.sorted { $0.startTime < $1.startTime }
+        var result: [TranscriptParagraph] = []
+        var current: TranscriptParagraph?
+
+        for item in ordered {
+            let cleaned = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cleaned.isEmpty else { continue }
+            guard let paragraph = current else {
+                current = TranscriptParagraph(
+                    id: item.id,
+                    startTime: item.startTime,
+                    endTime: item.endTime,
+                    text: cleaned,
+                    speakerName: item.speakerName
+                )
+                continue
+            }
+
+            let hasLongGap = item.startTime - paragraph.endTime >= paragraphGap
+            let changesSpeaker = item.speakerName != paragraph.speakerName
+            let wouldBeTooLong = paragraph.text.count + cleaned.count + 1 > maximumParagraphLength
+            if changesSpeaker || hasLongGap || wouldBeTooLong {
+                result.append(paragraph)
+                current = TranscriptParagraph(
+                    id: item.id,
+                    startTime: item.startTime,
+                    endTime: item.endTime,
+                    text: cleaned,
+                    speakerName: item.speakerName
+                )
+            } else {
+                current = TranscriptParagraph(
+                    id: paragraph.id,
+                    startTime: paragraph.startTime,
+                    endTime: item.endTime,
+                    text: append(cleaned, to: paragraph.text),
+                    speakerName: paragraph.speakerName
+                )
+            }
+        }
+        if let current { result.append(current) }
+        return result
+    }
+
     private static func append(_ next: String, to text: String) -> String {
         guard let first = next.unicodeScalars.first,
               !CharacterSet.punctuationCharacters.contains(first) else {

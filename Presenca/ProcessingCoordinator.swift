@@ -2,7 +2,7 @@ import Foundation
 import SwiftData
 
 nonisolated enum TranscriptionPipelineVersion {
-    static let current = "3"
+    static let current = "4"
 }
 
 nonisolated enum ProcessingJobResumePolicy {
@@ -51,6 +51,9 @@ final class ProcessingCoordinator {
     private(set) var transcriptionProgress: Double = 0
     private(set) var transcriptionProgressLabel = ""
     private(set) var pendingWorkRevision = 0
+    private(set) var liveRecordingID: UUID?
+    private(set) var liveTranscriptText = ""
+    private(set) var liveTranscriptSegments: [TranscriptSegmentDraft] = []
     private var activeRecordingIDs: Set<UUID> = []
     private let workerGate = TranscriptionWorkerGate()
 
@@ -231,6 +234,92 @@ final class ProcessingCoordinator {
         }
     }
 
+    func rediarize(
+        recording: Recording,
+        in modelContext: ModelContext
+    ) async {
+        guard transcriptionState != .transcribing,
+              activeRecordingIDs.insert(recording.id).inserted,
+              recording.hasOriginalAudio,
+              let transcript = recording.transcripts.max(by: {
+                  $0.createdAt < $1.createdAt
+              }) else { return }
+        defer { activeRecordingIDs.remove(recording.id) }
+
+        transcriptionState = .transcribing
+        transcriptionProgress = 0
+        transcriptionProgressLabel = "Reagrupando falantes"
+        liveRecordingID = recording.id
+        do {
+            let diarization = try await FluidAudioDiarizationProvider().diarize(
+                audio: AudioAssetDescriptor(
+                    url: recording.originalAudioURL,
+                    duration: recording.duration,
+                    format: recording.audioAsset?.format ?? "m4a"
+                ),
+                expectedSpeakerCount: recording.expectedSpeakerCount,
+                progress: { [weak self] value, label in
+                    self?.transcriptionProgress = value
+                    self?.transcriptionProgressLabel = label
+                }
+            )
+            let orderedSegments = transcript.segments.sorted {
+                $0.startTime < $1.startTime
+            }
+            let drafts = orderedSegments.map {
+                TranscriptSegmentDraft(
+                    startTime: $0.startTime,
+                    endTime: $0.endTime,
+                    text: $0.text,
+                    speakerID: nil,
+                    confidence: $0.confidence
+                )
+            }
+            let aligned = SpeakerTurnAligner.assign(
+                transcriptSegments: drafts,
+                diarizationSegments: diarization.segments
+            )
+            for (segment, assignment) in zip(orderedSegments, aligned) {
+                segment.speakerID = assignment.speakerID
+            }
+
+            let previousNames = recording.speakers
+                .sorted { $0.localLabel < $1.localLabel }
+                .map(\.displayName)
+            let oldSpeakers = recording.speakers
+            recording.speakers.removeAll()
+            oldSpeakers.forEach { modelContext.delete($0) }
+            persistDetectedSpeakers(
+                from: diarization,
+                in: recording,
+                modelContext: modelContext
+            )
+            for (index, speaker) in recording.speakers
+                .sorted(by: { $0.localLabel < $1.localLabel })
+                .enumerated()
+            where index < previousNames.count {
+                speaker.displayName = previousNames[index]
+            }
+
+            let job = recording.processingJobs.max {
+                $0.createdAt < $1.createdAt
+            }
+            job?.diarizationCheckpointData = try JSONEncoder().encode(diarization)
+            try modelContext.save()
+            transcriptionState = .completed
+            transcriptionProgress = 1
+            transcriptionProgressLabel = "Falantes atualizados"
+        } catch is CancellationError {
+            transcriptionState = .idle
+            transcriptionProgressLabel = "Diarização pausada"
+        } catch {
+            transcriptionState = .failed(
+                TranscriptionError.diarizationFailed.localizedDescription
+            )
+            transcriptionProgressLabel = ""
+        }
+    }
+
     /// Versões anteriores do MVP já podem ter uma transcrição local concluída
     /// sem um `ProcessingResult`. Criar o snapshot é seguro: ele não relê nem
     /// altera o arquivo de áudio original e impede que a evolução do domínio
@@ -294,6 +383,9 @@ final class ProcessingCoordinator {
         transcriptionState = .idle
         transcriptionProgress = 0
         transcriptionProgressLabel = ""
+        liveRecordingID = nil
+        liveTranscriptText = ""
+        liveTranscriptSegments = []
         try? modelContext.save()
         return true
     }
@@ -313,6 +405,9 @@ final class ProcessingCoordinator {
         transcriptionState = .transcribing
         transcriptionProgress = 0
         transcriptionProgressLabel = "Preparando processamento local"
+        liveRecordingID = recording.id
+        liveTranscriptText = ""
+        liveTranscriptSegments = []
         let job = recording.processingJobs.first(where: {
             $0.state == .queued || $0.state == .waitingForManual || $0.state == .waitingForResources || $0.state == .processing || $0.state == .failed
         })
@@ -333,13 +428,14 @@ final class ProcessingCoordinator {
                 try? JSONDecoder().decode(TranscriptionCheckpoint.self, from: $0)
             }
             if let checkpoint {
+                updateLiveTranscript(from: checkpoint, recordingID: recording.id)
                 let completed = checkpoint.chunks.filter(\.isCompleted).count
                 transcriptionProgress = Double(completed) / Double(max(1, checkpoint.chunks.count))
                 if completed < checkpoint.chunks.count {
                     transcriptionProgressLabel = "Retomando no trecho \(completed + 1) de \(checkpoint.chunks.count)"
                 }
             }
-            let draft = try await AppleSpeechTranscriptionProvider().transcribe(
+            var draft = try await AppleSpeechTranscriptionProvider().transcribe(
                 audio: AudioAssetDescriptor(
                     url: recording.originalAudioURL,
                     duration: recording.duration,
@@ -349,18 +445,86 @@ final class ProcessingCoordinator {
                 checkpoint: checkpoint,
                 progress: { [weak self] value, label in
                     guard let self else { return }
-                    self.transcriptionProgress = max(self.transcriptionProgress, value)
+                    let pipelineProgress = value * 0.75
+                    self.transcriptionProgress = max(
+                        self.transcriptionProgress,
+                        pipelineProgress
+                    )
                     self.transcriptionProgressLabel = label
                     TranscriptionBackgroundTaskManager.shared.updateProgress(
                         recordingID: recording.id,
-                        fraction: value,
+                        fraction: pipelineProgress,
                         label: label
                     )
                 },
                 checkpointUpdated: { checkpoint in
                     job.transcriptionCheckpointData = try JSONEncoder().encode(checkpoint)
                     try modelContext.save()
+                    self.updateLiveTranscript(
+                        from: checkpoint,
+                        recordingID: recording.id
+                    )
+                },
+                liveResult: { [weak self] partial in
+                    guard let self else { return }
+                    self.liveRecordingID = recording.id
+                    self.liveTranscriptText = partial.text
+                    self.liveTranscriptSegments = partial.segments
                 }
+            )
+
+            let diarization: DiarizationDraft
+            if let data = job.diarizationCheckpointData,
+               let saved = try? JSONDecoder().decode(DiarizationDraft.self, from: data) {
+                diarization = saved
+            } else {
+                do {
+                    diarization = try await FluidAudioDiarizationProvider().diarize(
+                        audio: AudioAssetDescriptor(
+                            url: recording.originalAudioURL,
+                            duration: recording.duration,
+                            format: recording.audioAsset?.format ?? "m4a"
+                        ),
+                        expectedSpeakerCount: recording.expectedSpeakerCount,
+                        progress: { [weak self] value, label in
+                            guard let self else { return }
+                            let pipelineProgress = 0.75 + (value * 0.25)
+                            self.transcriptionProgress = max(
+                                self.transcriptionProgress,
+                                pipelineProgress
+                            )
+                            self.transcriptionProgressLabel = label
+                            TranscriptionBackgroundTaskManager.shared.updateProgress(
+                                recordingID: recording.id,
+                                fraction: pipelineProgress,
+                                label: label
+                            )
+                        }
+                    )
+                    job.diarizationCheckpointData = try JSONEncoder().encode(diarization)
+                    try modelContext.save()
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    throw TranscriptionError.diarizationFailed
+                }
+            }
+            draft = TranscriptDraft(
+                languageIdentifier: draft.languageIdentifier,
+                engine: draft.engine,
+                engineVersion: draft.engineVersion,
+                text: draft.text,
+                segments: SpeakerTurnAligner.assign(
+                    transcriptSegments: draft.segments,
+                    diarizationSegments: diarization.segments
+                )
+            )
+            liveTranscriptText = draft.text
+            liveTranscriptSegments = draft.segments
+            persistDetectedSpeakers(
+                from: diarization,
+                in: recording,
+                modelContext: modelContext
             )
 
             let transcript = Transcript(
@@ -429,6 +593,40 @@ final class ProcessingCoordinator {
         }
     }
 
+    private func updateLiveTranscript(
+        from checkpoint: TranscriptionCheckpoint,
+        recordingID: UUID
+    ) {
+        let merged = TranscriptChunkMerger.merge(
+            checkpoint.chunks.compactMap(\.result),
+            audioDuration: checkpoint.audioDuration
+        )
+        liveRecordingID = recordingID
+        liveTranscriptText = merged.text
+        liveTranscriptSegments = merged.segments
+    }
+
+    private func persistDetectedSpeakers(
+        from diarization: DiarizationDraft,
+        in recording: Recording,
+        modelContext: ModelContext
+    ) {
+        let orderedIDs = diarization.segments
+            .sorted { $0.startTime < $1.startTime }
+            .reduce(into: [UUID]()) { result, segment in
+                if !result.contains(segment.speakerID) {
+                    result.append(segment.speakerID)
+                }
+            }
+        for (index, id) in orderedIDs.enumerated()
+        where !recording.speakers.contains(where: { $0.id == id }) {
+            let speaker = Speaker(id: id, localLabel: "Falante \(index + 1)")
+            speaker.recording = recording
+            recording.speakers.append(speaker)
+            modelContext.insert(speaker)
+        }
+    }
+
     /// Mantém uma cópia imutável do resultado produzido por esta execução.
     /// Um refinamento futuro no Mac criará outro `ProcessingResult`, deixando
     /// este primeiro resultado disponível para comparação e recuperação.
@@ -446,6 +644,7 @@ final class ProcessingCoordinator {
         )
         result.pipelineVersion = job.pipelineVersion
         result.transcriptionEngineVersion = "\(transcript.engine) \(transcript.engineVersion)"
+        result.diarizationEngineVersion = "FluidAudio 0.14.7 • offline pyannote/WeSpeaker/VBx"
         result.sourceTranscriptID = transcript.id
         result.job = job
         job.results.append(result)

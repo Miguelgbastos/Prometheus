@@ -26,6 +26,108 @@ struct ChunkedTranscriptionTests {
         #expect(merged.text == "Vamos decidir hoje o prazo")
     }
 
+    @Test func mergeUsesWordTimestampsToRemoveBoundaryDuplicates() {
+        let repeated = TranscriptSegmentDraft(
+            startTime: 59.8,
+            endTime: 60.2,
+            text: "prazo",
+            speakerID: nil,
+            confidence: 0.9
+        )
+        let merged = TranscriptChunkMerger.merge(
+            [
+                .init(text: "definir prazo", segments: [
+                    .init(startTime: 58, endTime: 59, text: "definir", speakerID: nil, confidence: 0.9),
+                    repeated
+                ]),
+                .init(text: "prazo hoje", segments: [
+                    repeated,
+                    .init(startTime: 60.3, endTime: 61, text: "hoje", speakerID: nil, confidence: 0.9)
+                ])
+            ],
+            audioDuration: 120
+        )
+
+        #expect(merged.text == "definir prazo hoje")
+        #expect(merged.segments.map(\.text) == ["definir", "prazo", "hoje"])
+    }
+
+    @Test func mergePreservesTextFromAChunkWithoutWordTimestamps() {
+        let merged = TranscriptChunkMerger.merge(
+            [
+                .init(text: "primeiro", segments: [
+                    .init(startTime: 0, endTime: 1, text: "primeiro", speakerID: nil, confidence: nil)
+                ]),
+                .init(text: "segundo trecho", segments: [])
+            ],
+            audioDuration: 120
+        )
+
+        #expect(merged.text == "primeiro segundo trecho")
+    }
+
+    @Test func diarizationSmoothsShortSpeakerFlipsAndMergesTurns() {
+        let first = UUID()
+        let second = UUID()
+        let result = DiarizationPostProcessor.smoothAndMerge([
+            .init(speakerID: first, startTime: 0, endTime: 3, confidence: 0.9),
+            .init(speakerID: second, startTime: 3, endTime: 3.4, confidence: 0.7),
+            .init(speakerID: first, startTime: 3.4, endTime: 6, confidence: 0.9)
+        ])
+
+        #expect(result.count == 1)
+        #expect(result[0].speakerID == first)
+        #expect(result[0].startTime == 0)
+        #expect(result[0].endTime == 6)
+    }
+
+    @Test func diarizationKeepsShortSpeakerTurnSeparatedBySilence() {
+        let first = UUID()
+        let second = UUID()
+        let result = DiarizationPostProcessor.smoothAndMerge([
+            .init(speakerID: first, startTime: 0, endTime: 2, confidence: 0.9),
+            .init(speakerID: second, startTime: 5, endTime: 5.4, confidence: 0.8),
+            .init(speakerID: first, startTime: 8, endTime: 10, confidence: 0.9)
+        ])
+
+        #expect(result.count == 3)
+        #expect(result[1].speakerID == second)
+    }
+
+    @Test func diarizationAlignsSpeakerClustersToWordTimestamps() {
+        let first = UUID()
+        let second = UUID()
+        let words = [
+            TranscriptSegmentDraft(startTime: 0, endTime: 1, text: "Olá", speakerID: nil, confidence: 1),
+            TranscriptSegmentDraft(startTime: 2, endTime: 3, text: "Oi", speakerID: nil, confidence: 1)
+        ]
+        let aligned = SpeakerTurnAligner.assign(
+            transcriptSegments: words,
+            diarizationSegments: [
+                .init(speakerID: first, startTime: 0, endTime: 1.5, confidence: 0.9),
+                .init(speakerID: second, startTime: 1.5, endTime: 4, confidence: 0.9)
+            ]
+        )
+
+        #expect(aligned.map(\.speakerID) == [first, second])
+    }
+
+    @Test func diarizationCheckpointRoundTripsForResume() throws {
+        let draft = DiarizationDraft(
+            segments: [
+                .init(
+                    speakerID: UUID(),
+                    startTime: 0,
+                    endTime: 12,
+                    confidence: 0.8
+                )
+            ]
+        )
+
+        let data = try JSONEncoder().encode(draft)
+        #expect(try JSONDecoder().decode(DiarizationDraft.self, from: data) == draft)
+    }
+
     @Test @MainActor func recognitionOffsetsTimestampsAndDropsOverlapEvidence() async throws {
         let recognizer = FakeChunkRecognizer(outcomes: [
             0: [.success(chunk(text: "primeiro", start: 10, end: 11))],
@@ -210,17 +312,20 @@ struct ChunkedTranscriptionTests {
             progressByChunk: [0: 12]
         )
         let progress = ProgressBox()
+        let live = LiveResultBox()
 
         _ = try await makeEngine(recognizer: recognizer).transcribe(
             audio: descriptor(duration: 30),
             locale: Locale(identifier: "pt-BR"),
             checkpoint: nil,
             progress: { value, label in progress.store(value: value, label: label) },
-            checkpointUpdated: { _ in }
+            checkpointUpdated: { _ in },
+            liveResult: { live.store($0) }
         )
 
         #expect(progress.values.contains { $0 >= 0.4 })
         #expect(progress.labels.contains { $0.contains("00:12 de 00:30") })
+        #expect(live.texts.contains("fala"))
     }
 
     @Test @MainActor func expirationCancellationKeepsIncompleteChunkOutOfCheckpoint() async {
@@ -372,7 +477,7 @@ struct ChunkedTranscriptionTests {
             audioURL: URL(fileURLWithPath: "/tmp/0.caf"),
             locale: Locale(identifier: "pt-BR"),
             timeout: 30,
-            progress: { _ in }
+            progress: { _, _ in }
         )
 
         #expect(result.provider == expectedProvider)
@@ -465,17 +570,23 @@ nonisolated private struct FakeChunkRecognizer: SpeechChunkRecognizing {
         audioURL: URL,
         locale: Locale,
         timeout: TimeInterval,
-        progress: @escaping @MainActor @Sendable (TimeInterval) -> Void
+        progress: @escaping @MainActor @Sendable (TimeInterval, RecognizedAudioChunk?) -> Void
     ) async throws -> RecognizedAudioChunk {
         let index = Int(audioURL.deletingPathExtension().lastPathComponent) ?? -1
-        if let elapsed = progressByChunk[index] {
-            await progress(elapsed)
-        }
         guard let outcome = await state.take(
             index: index,
             initialOutcomes: initialOutcomes
         ) else {
             throw NSError(domain: "FakeMissingOutcome", code: index)
+        }
+        if let elapsed = progressByChunk[index] {
+            let partial: RecognizedAudioChunk?
+            if case .success(let result) = outcome {
+                partial = result
+            } else {
+                partial = nil
+            }
+            await progress(elapsed, partial)
         }
         switch outcome {
         case .success(let result):
@@ -591,5 +702,14 @@ private final class ProgressBox {
     func store(value: Double, label: String) {
         values.append(value)
         labels.append(label)
+    }
+}
+
+@MainActor
+private final class LiveResultBox {
+    private(set) var texts: [String] = []
+
+    func store(_ result: RecognizedAudioChunk) {
+        texts.append(result.text)
     }
 }

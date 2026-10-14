@@ -83,6 +83,7 @@ final class Recording {
     var detectedLanguageIdentifier: String?
     var activeResultID: UUID?
     var createdByDeviceID: UUID?
+    var expectedSpeakerCount: Int?
     @Relationship(deleteRule: .cascade, inverse: \AudioAsset.recording) var audioAsset: AudioAsset?
     @Relationship(deleteRule: .cascade, inverse: \ProcessingJob.recording) var processingJobs: [ProcessingJob]
     @Relationship(deleteRule: .cascade, inverse: \Transcript.recording) var transcripts: [Transcript]
@@ -102,6 +103,7 @@ final class Recording {
         self.detectedLanguageIdentifier = nil
         self.activeResultID = nil
         self.createdByDeviceID = createdByDeviceID
+        self.expectedSpeakerCount = nil
         self.audioAsset = nil
         self.processingJobs = []
         self.transcripts = []
@@ -189,8 +191,8 @@ final class Speaker {
     var localLabel: String
     var recording: Recording?
 
-    init(displayName: String = "", localLabel: String) {
-        self.id = UUID()
+    init(id: UUID = UUID(), displayName: String = "", localLabel: String) {
+        self.id = id
         self.displayName = displayName
         self.localLabel = localLabel
     }
@@ -276,6 +278,7 @@ final class ProcessingJob {
     var lastErrorMessage: String?
     var lastErrorRetryable: Bool?
     var automaticResumeAttempts: Int?
+    var diarizationCheckpointData: Data?
     var recording: Recording?
     @Relationship(deleteRule: .cascade, inverse: \ProcessingResult.job) var results: [ProcessingResult]
 
@@ -299,6 +302,7 @@ final class ProcessingJob {
         self.lastErrorMessage = nil
         self.lastErrorRetryable = nil
         self.automaticResumeAttempts = 0
+        self.diarizationCheckpointData = nil
         self.recording = recording
         self.results = []
     }
