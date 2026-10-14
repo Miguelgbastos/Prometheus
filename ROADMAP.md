@@ -55,6 +55,9 @@ iPhone real.
 Já implementado e validado por testes automatizados no aparelho:
 
 - preparação automática dos recursos de idioma Apple ao abrir ou retomar o app;
+- início direto da coordenação local logo após salvar o áudio original; ela não
+  depende da atualização visual da biblioteca para entrar na fila e ainda
+  respeita agenda, recursos e preferência pelo Mac;
 - transcrição local em trechos de 60 segundos com sobreposição, progresso e
   checkpoint persistido;
 - preservação dos trechos concluídos após uma falha; uma reunião não pode ser

@@ -13,7 +13,11 @@ struct RecordView: View {
     @Environment(ProcessingCoordinator.self) private var processing
     @AppStorage("processingProfile") private var profileRaw = ProcessingProfile.balanced.rawValue
     @AppStorage("processingPreference") private var preferenceRaw = ProcessingPreference.iPhoneFirst.rawValue
+    @AppStorage("processingSchedule") private var scheduleRaw = ProcessingSchedule.automatic.rawValue
+    @AppStorage("deferBelowTwentyPercent") private var deferBelowTwentyPercent = true
+    @AppStorage("transcriptionLocale") private var transcriptionLocaleIdentifier = "pt-BR"
     @AppStorage("expectedSpeakerCount") private var expectedSpeakerCount = 0
+    @State private var resources = ResourceMonitor()
 
     var body: some View {
         NavigationStack {
@@ -118,12 +122,23 @@ struct RecordView: View {
         engine.markSaved(pendingDraft)
         let profile = ProcessingProfile(rawValue: profileRaw) ?? .balanced
         let preference = ProcessingPreference(rawValue: preferenceRaw) ?? .iPhoneFirst
-        processing.enqueueAfterRecordingIsSaved(
-            recording: recording,
-            in: modelContext,
-            profile: profile,
-            preference: preference
-        )
+        resources.refresh()
+        Task {
+            await processing.startAfterRecordingIsSaved(
+                recording: recording,
+                in: modelContext,
+                profile: profile,
+                preference: preference,
+                policy: ProcessingPolicyConfiguration(
+                    schedule: ProcessingSchedule(rawValue: scheduleRaw) ?? .automatic,
+                    deferBelowTwentyPercent: deferBelowTwentyPercent
+                ),
+                resources: resources.processingSnapshot,
+                locale: transcriptionLocaleIdentifier == "automatic"
+                    ? nil
+                    : Locale(identifier: transcriptionLocaleIdentifier)
+            )
+        }
         self.pendingDraft = nil
     }
 
