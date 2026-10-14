@@ -61,6 +61,8 @@ Já implementado e validado por testes automatizados no aparelho:
 - preservação dos trechos concluídos após uma falha; uma reunião não pode ser
   marcada como transcrita se qualquer trecho não silencioso ficou pendente;
 - nova tentativa manual que reinicia somente os trechos pendentes;
+- categoria local e estável da falha guardada por trecho, sem descrição crua
+  do sistema ou conteúdo de áudio, para tornar a recuperação diagnosticável;
 - watchdog sensível a atividade, com prazo de inatividade proporcional entre
   cinco e vinte minutos; progresso e checkpoints legítimos renovam o prazo,
   enquanto uma preparação de recursos ou etapa opcional travada preserva o
