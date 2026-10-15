@@ -222,6 +222,16 @@ final class TranscriptionBackgroundTaskManager {
         }
     }
 
+    /// A captura sempre vence uma tarefa derivada. Cancelamos somente a
+    /// solicitação automática ainda pendente; um job já em execução também
+    /// encontra o diário de captura e se encerra sem iniciar transcrição.
+    func suspendAutomaticProcessingForActiveCapture() {
+        BGTaskScheduler.shared.cancel(
+            taskRequestWithIdentifier: BackgroundTranscriptionPolicy.processingIdentifier
+        )
+        automaticRequestPending = false
+    }
+
     func submitUserInitiated(recordingID: UUID) async -> Bool {
         guard BackgroundTranscriptionPolicy.continuedProcessingEnabled else {
             return false

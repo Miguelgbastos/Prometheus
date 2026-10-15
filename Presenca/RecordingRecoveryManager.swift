@@ -145,3 +145,12 @@ nonisolated enum RecordingPriorityPolicy {
         !activeCapture
     }
 }
+
+/// Uma captura recuperada precisa ser resolvida de forma explícita antes de
+/// abrir outra. Isso evita que um crash pareça ter "reiniciado" a reunião e
+/// mantém o arquivo original como a evidência prioritária.
+nonisolated enum RecordingRecoveryPolicy {
+    static func allowsNewCapture(hasRecoverableDraft: Bool) -> Bool {
+        !hasRecoverableDraft
+    }
+}

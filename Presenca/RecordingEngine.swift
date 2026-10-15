@@ -76,6 +76,12 @@ final class RecordingEngine: NSObject {
 
     func start() async {
         guard case .idle = state else { return }
+        guard RecordingRecoveryPolicy.allowsNewCapture(
+            hasRecoverableDraft: recoverableDraft != nil
+        ) else {
+            statusNotice = "Salve ou descarte a gravação recuperada antes de iniciar outra."
+            return
+        }
         guard await requestPermission() else { return }
 
         do {
@@ -87,6 +93,10 @@ final class RecordingEngine: NSObject {
             let url = try RecordingFileManager.makeImmutableAudioURL()
             let startedAt = Date.now
             let sessionID = UUID()
+            // Uma tarefa pendente jamais deve ganhar prioridade sobre a nova
+            // captura. O diário será criado em seguida, antes do gravador
+            // começar a aceitar amostras.
+            TranscriptionBackgroundTaskManager.shared.suspendAutomaticProcessingForActiveCapture()
             try RecordingRecoveryManager.saveJournal(
                 for: url,
                 createdAt: startedAt,

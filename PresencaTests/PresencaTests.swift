@@ -178,6 +178,11 @@ struct PresencaTests {
         #expect(RecordingPriorityPolicy.allowsProcessing(activeCapture: false))
     }
 
+    @Test func recoveredAudioMustBeResolvedBeforeStartingAnotherCapture() {
+        #expect(!RecordingRecoveryPolicy.allowsNewCapture(hasRecoverableDraft: true))
+        #expect(RecordingRecoveryPolicy.allowsNewCapture(hasRecoverableDraft: false))
+    }
+
     @Test func userInitiatedProcessingUsesSafeForegroundFallback() {
         #expect(!BackgroundTranscriptionPolicy.continuedProcessingEnabled)
     }

@@ -60,9 +60,17 @@ struct RecordView: View {
                         Button("Parar", role: .destructive) { stopAndSave() }
                             .buttonStyle(.borderedProminent)
                     } else {
-                        Button("Iniciar gravação") { Task { await engine.start() } }
+                        if engine.recoverableDraft != nil {
+                            Button("Resolver gravação recuperada") {
+                                showingRecovery = true
+                            }
                             .buttonStyle(.borderedProminent)
                             .controlSize(.large)
+                        } else {
+                            Button("Iniciar gravação") { Task { await engine.start() } }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.large)
+                        }
                     }
                 }
                 .padding(.bottom, 28)
