@@ -178,6 +178,10 @@ struct PresencaTests {
         #expect(RecordingPriorityPolicy.allowsProcessing(activeCapture: false))
     }
 
+    @Test func userInitiatedProcessingUsesSafeForegroundFallback() {
+        #expect(!BackgroundTranscriptionPolicy.continuedProcessingEnabled)
+    }
+
     @Test @MainActor func recoveredDraftKeepsOneStableCaptureIdentity() {
         let sessionID = UUID(uuidString: "00000000-0000-0000-0000-000000000042")!
         let draft = RecordingDraft(

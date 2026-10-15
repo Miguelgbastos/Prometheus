@@ -14,10 +14,35 @@ nonisolated private final class BackgroundTaskBox: @unchecked Sendable {
     }
 }
 
+/// Ponte não isolada entre a fila privada do `BGTaskScheduler` e o domínio da
+/// aplicação. O scheduler chama este ponto fora da Main Actor; somente a
+/// tarefa curta que encaminha a execução faz o hop explícito para a UI.
+///
+/// Não registrar closures criadas dentro de `TranscriptionBackgroundTaskManager`
+/// aqui: como o manager é `@MainActor`, essas closures herdam o isolamento e o
+/// runtime do Swift 6 encerra o processo antes de seu corpo ser executado.
+nonisolated private enum BackgroundTaskLaunchBridge {
+    static func automatic(_ task: BGTask) {
+        let taskBox = BackgroundTaskBox(task)
+        Task { @MainActor in
+            TranscriptionBackgroundTaskManager.shared.receiveBackgroundLaunch(
+                task: taskBox.task,
+                recordingID: nil,
+                userInitiated: false
+            )
+        }
+    }
+}
+
 nonisolated enum BackgroundTranscriptionPolicy {
     static let processingIdentifier = "com.miguelbastos.presenca.mvp.transcription.processing"
     static let continuedPrefix = "com.miguelbastos.presenca.mvp.transcription.continued"
     static let continuedWildcard = "\(continuedPrefix).*"
+    /// O callback de tarefas contínuas dinâmicas apresentou um crash de
+    /// isolamento no iOS 27. Enquanto ele não for certificado fisicamente,
+    /// ações iniciadas pelo usuário usam o processamento local em primeiro
+    /// plano; tarefas automáticas continuam usando o identificador estável.
+    static let continuedProcessingEnabled = false
 
     struct AutomaticRequestRequirements: Equatable, Sendable {
         let requiresExternalPower: Bool
@@ -67,14 +92,9 @@ final class TranscriptionBackgroundTaskManager {
 
     private var handler: Handler?
     private var runningTasks: [String: Task<Void, Never>] = [:]
-    private var continuedTasks: [UUID: BGContinuedProcessingTask] = [:]
     private var pendingLaunches: [(BGTask, UUID?, Bool)] = []
     private var automaticRequestPending = false
     private var automaticRegistered = false
-    /// Tarefas contínuas usam IDs dinâmicos. Cada ID precisa de seu próprio
-    /// handler antes de ser submetido; registrar somente o curinga do plist
-    /// permite a declaração do identificador, mas não o torna executável.
-    private var continuedRegisteredIdentifiers = Set<String>()
 
     private init() {}
 
@@ -82,10 +102,9 @@ final class TranscriptionBackgroundTaskManager {
         guard !automaticRegistered else { return }
         let processingRegistered = BGTaskScheduler.shared.register(
             forTaskWithIdentifier: BackgroundTranscriptionPolicy.processingIdentifier,
-            using: nil
-        ) { task in
-            Self.forwardLaunch(task: task, recordingID: nil, userInitiated: false)
-        }
+            using: nil,
+            launchHandler: BackgroundTaskLaunchBridge.automatic
+        )
         automaticRegistered = processingRegistered
     }
 
@@ -204,63 +223,18 @@ final class TranscriptionBackgroundTaskManager {
     }
 
     func submitUserInitiated(recordingID: UUID) async -> Bool {
+        guard BackgroundTranscriptionPolicy.continuedProcessingEnabled else {
+            return false
+        }
         guard RecordingPriorityPolicy.allowsProcessing(
             activeCapture: RecordingRecoveryManager.hasActiveCapture
         ) else {
             return false
         }
-        let identifier = BackgroundTranscriptionPolicy.continuedIdentifier(recordingID: recordingID)
-        guard registerContinuedHandler(for: recordingID, identifier: identifier) else {
-            return false
-        }
-        let request = BGContinuedProcessingTaskRequest(
-            identifier: identifier,
-            title: "Transcrevendo reunião",
-            subtitle: "Processamento local no iPhone"
-        )
-        request.strategy = .fail
-        do {
-            try await submit(request)
-            return true
-        } catch {
-            return false
-        }
-    }
-
-    /// Ao contrário das tarefas de processamento agendadas, registrations de
-    /// `BGContinuedProcessingTask` podem ocorrer após o launch. Fazemos isso
-    /// imediatamente antes da submissão, usando o ID concreto da reunião.
-    /// Assim, uma rejeição do sistema volta como `false` e a UI processa em
-    /// primeiro plano, em vez de disparar a exceção fatal do scheduler.
-    private func registerContinuedHandler(for recordingID: UUID, identifier: String) -> Bool {
-        guard !continuedRegisteredIdentifiers.contains(identifier) else { return true }
-        let registered = BGTaskScheduler.shared.register(
-            forTaskWithIdentifier: identifier,
-            using: nil
-        ) { task in
-            Self.forwardLaunch(task: task, recordingID: recordingID, userInitiated: true)
-        }
-        guard registered else { return false }
-        continuedRegisteredIdentifiers.insert(identifier)
-        return true
-    }
-
-    /// O scheduler invoca seu handler numa fila própria. Não capturamos `self`
-    /// (isolado à Main Actor) nessa closure; isso evita a precondição de
-    /// isolamento do Swift 6 antes que o hop assíncrono possa acontecer.
-    nonisolated private static func forwardLaunch(
-        task: BGTask,
-        recordingID: UUID?,
-        userInitiated: Bool
-    ) {
-        let taskBox = BackgroundTaskBox(task)
-        Task { @MainActor in
-            Self.shared.receive(
-                task: taskBox.task,
-                recordingID: recordingID,
-                userInitiated: userInitiated
-            )
-        }
+        // Mantém o fallback explícito para processamento em primeiro plano
+        // até que a API de tarefas contínuas dinâmicas seja recertificada.
+        _ = recordingID
+        return false
     }
 
     private func submit(_ request: BGTaskRequest) async throws {
@@ -276,16 +250,13 @@ final class TranscriptionBackgroundTaskManager {
         fraction: Double,
         label: String
     ) {
-        guard let task = continuedTasks[recordingID] else { return }
-        task.progress.totalUnitCount = 1_000
-        task.progress.completedUnitCount = max(
-            task.progress.completedUnitCount,
-            Int64(min(1, max(0, fraction)) * 1_000)
-        )
-        task.updateTitle("Transcrevendo reunião", subtitle: label)
+        // O progresso permanece no estado do job e na interface do app.
+        // Não atualizamos uma `BGContinuedProcessingTask` enquanto essa API
+        // estiver desabilitada por segurança.
+        _ = (recordingID, fraction, label)
     }
 
-    private func receive(task: BGTask, recordingID: UUID?, userInitiated: Bool) {
+    fileprivate func receiveBackgroundLaunch(task: BGTask, recordingID: UUID?, userInitiated: Bool) {
         automaticRequestPending = false
         guard handler != nil else {
             task.expirationHandler = { [weak self] in
@@ -308,19 +279,11 @@ final class TranscriptionBackgroundTaskManager {
             return
         }
         let identifier = task.identifier
-        if let continued = task as? BGContinuedProcessingTask, let recordingID {
-            continued.progress.totalUnitCount = 1_000
-            continued.progress.completedUnitCount = 0
-            continuedTasks[recordingID] = continued
-        }
 
         let operation = Task { @MainActor [weak self] in
             let success = await handler(recordingID, userInitiated)
             task.setTaskCompleted(success: success)
             self?.runningTasks[identifier] = nil
-            if let recordingID {
-                self?.continuedTasks[recordingID] = nil
-            }
         }
         runningTasks[identifier] = operation
         task.expirationHandler = {
