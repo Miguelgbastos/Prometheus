@@ -95,6 +95,11 @@ struct PresencaTests {
             completedWindowCount: 2,
             expectedSpeakerCount: 4,
             detectedSpeakerCount: 4,
+            continuity: .init(
+                speakerProfileCount: 4,
+                adjacentWindowBoundaryCount: 1,
+                boundariesWithSharedSpeakerCount: 1
+            ),
             resources: .init(
                 peakResidentMemoryBytes: 123_456,
                 peakCPUPercent: 77.5,
@@ -113,6 +118,7 @@ struct PresencaTests {
         #expect(report.coverage == 1)
         #expect(report.realTimeFactor == 0.25)
         #expect(report.speakerCountDifference == 0)
+        #expect(report.continuity.boundaryContinuityCoverage == 1)
 
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("PrometheusDiarizationBenchmark-\(UUID().uuidString)", isDirectory: true)
@@ -134,6 +140,36 @@ struct PresencaTests {
         #expect(DiarizationBenchmarkReporter.FailureDiagnostic.classify(
             OnDeviceDiarizationError.noSpeech
         ) == .noSpeech)
+    }
+
+    @Test func diarizationBenchmarkTracksOnlyAggregateWindowContinuity() {
+        let first = UUID()
+        let second = UUID()
+        var checkpoint = DiarizationCheckpoint(
+            audioDuration: 1_200,
+            expectedSpeakerCount: nil
+        )
+        checkpoint.speakerProfiles = [
+            first.uuidString: [0.1],
+            second.uuidString: [0.2]
+        ]
+        checkpoint.windows = [
+            .init(index: 0, segments: [
+                .init(speakerID: first, startTime: 0, endTime: 600, confidence: 0.9)
+            ]),
+            .init(index: 1, segments: [
+                .init(speakerID: first, startTime: 600, endTime: 900, confidence: 0.9),
+                .init(speakerID: second, startTime: 900, endTime: 1_200, confidence: 0.9)
+            ])
+        ]
+
+        let metrics = DiarizationBenchmarkReporter.ContinuityMetrics.from(
+            checkpoint: checkpoint
+        )
+        #expect(metrics.speakerProfileCount == 2)
+        #expect(metrics.adjacentWindowBoundaryCount == 1)
+        #expect(metrics.boundariesWithSharedSpeakerCount == 1)
+        #expect(metrics.boundaryContinuityCoverage == 1)
     }
 
     @Test func macFallbackStartsThirtyMinutesLater() {

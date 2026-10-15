@@ -141,6 +141,11 @@ também compara essa referência com a contagem detectada. Essa leitura é um
 indicador de clustering, não uma métrica de DER; DER e overlap só serão aceitos
 com um conjunto de referência rotulado, separado de reuniões privadas.
 
+Em gravações com mais de uma janela, o relatório registra também quantas
+fronteiras consecutivas compartilham algum cluster global. É uma evidência
+agregada de continuidade de identidade, não uma afirmação de acerto; nenhum ID
+de falante ou embedding é escrito no diagnóstico.
+
 ### Evidência física coletada
 
 - 15 de outubro de 2026 — caso de 6min18s concluído no iPhone: 7 trechos de

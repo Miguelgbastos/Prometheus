@@ -3,7 +3,7 @@ import Foundation
 /// Evidência técnica local para o Gate B. O relatório não contém texto,
 /// nomes, identificadores da reunião, caminhos de arquivos nem embeddings.
 nonisolated enum DiarizationBenchmarkReporter {
-    static let schemaVersion = 1
+    static let schemaVersion = 2
     static let maximumStoredReports = 100
 
     enum Outcome: String, Codable, Sendable, Equatable {
@@ -56,6 +56,43 @@ nonisolated enum DiarizationBenchmarkReporter {
         let finalBatteryLevel: Double?
     }
 
+    /// Agregados para verificar se clusters reaparecem de uma janela para a
+    /// próxima. Não armazena os IDs, embeddings ou qualquer conteúdo da fala.
+    struct ContinuityMetrics: Codable, Sendable, Equatable {
+        let speakerProfileCount: Int
+        let adjacentWindowBoundaryCount: Int
+        let boundariesWithSharedSpeakerCount: Int
+
+        var boundaryContinuityCoverage: Double? {
+            guard adjacentWindowBoundaryCount > 0 else { return nil }
+            return Double(boundariesWithSharedSpeakerCount)
+                / Double(adjacentWindowBoundaryCount)
+        }
+
+        static func from(checkpoint: DiarizationCheckpoint?) -> ContinuityMetrics {
+            guard let checkpoint else {
+                return .init(
+                    speakerProfileCount: 0,
+                    adjacentWindowBoundaryCount: 0,
+                    boundariesWithSharedSpeakerCount: 0
+                )
+            }
+            let windows = checkpoint.windows.sorted { $0.index < $1.index }
+            let sharedBoundaryCount = zip(windows, windows.dropFirst()).reduce(0) {
+                count,
+                pair in
+                let leadingSpeakers = Set(pair.0.segments.map(\.speakerID))
+                let trailingSpeakers = Set(pair.1.segments.map(\.speakerID))
+                return count + (leadingSpeakers.isDisjoint(with: trailingSpeakers) ? 0 : 1)
+            }
+            return .init(
+                speakerProfileCount: checkpoint.speakerProfiles.count,
+                adjacentWindowBoundaryCount: max(0, windows.count - 1),
+                boundariesWithSharedSpeakerCount: sharedBoundaryCount
+            )
+        }
+    }
+
     struct Report: Codable, Sendable, Equatable, Identifiable {
         let id: UUID
         let schemaVersion: Int
@@ -68,6 +105,7 @@ nonisolated enum DiarizationBenchmarkReporter {
         let completedWindowCount: Int
         let expectedSpeakerCount: Int?
         let detectedSpeakerCount: Int
+        let continuity: ContinuityMetrics
         let resources: ResourceMetrics
         let failureDiagnostic: FailureDiagnostic?
 
@@ -99,6 +137,7 @@ nonisolated enum DiarizationBenchmarkReporter {
             completedWindowCount: Int,
             expectedSpeakerCount: Int?,
             detectedSpeakerCount: Int,
+            continuity: ContinuityMetrics,
             resources: ResourceMetrics,
             failureDiagnostic: FailureDiagnostic?
         ) {
@@ -116,6 +155,7 @@ nonisolated enum DiarizationBenchmarkReporter {
             )
             self.expectedSpeakerCount = expectedSpeakerCount.map { max(1, $0) }
             self.detectedSpeakerCount = max(0, detectedSpeakerCount)
+            self.continuity = continuity
             self.resources = resources
             self.failureDiagnostic = failureDiagnostic
         }

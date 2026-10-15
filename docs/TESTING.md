@@ -26,6 +26,9 @@ de memória/CPU, bateria, estado térmico, uma falha categorizada e a contagem
 de falantes detectada. Quando a reunião foi configurada com uma quantidade
 esperada de falantes, o relatório também registra essa referência e a diferença
 da contagem; isso não é DER e não substitui uma avaliação com áudio rotulado.
+Para execuções com mais de uma janela, ele também inclui apenas contagens
+agregadas de fronteiras consecutivas que compartilham algum cluster global;
+isso aponta continuidade de identidade sem persistir qualquer ID de falante.
 
 O Gate B deve executar os cenários físicos de 5, 30, 60 e 120 minutos. Cada
 cenário registra o perfil escolhido, número esperado de falantes quando houver,

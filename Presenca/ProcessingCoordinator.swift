@@ -878,10 +878,9 @@ final class ProcessingCoordinator {
             chunkDuration: 10 * 60,
             overlap: 0
         ).chunks(for: recording.duration).count
-        let completedWindowCount = job.diarizationCheckpointData
-            .flatMap { try? JSONDecoder().decode(DiarizationCheckpoint.self, from: $0) }?
-            .windows
-            .count ?? 0
+        let checkpoint = job.diarizationCheckpointData
+            .flatMap { try? JSONDecoder().decode(DiarizationCheckpoint.self, from: $0) }
+        let completedWindowCount = checkpoint?.windows.count ?? 0
         let detectedSpeakerCount = Set(diarization?.segments.map(\.speakerID) ?? []).count
         let report = DiarizationBenchmarkReporter.Report(
             outcome: outcome,
@@ -892,6 +891,7 @@ final class ProcessingCoordinator {
             completedWindowCount: completedWindowCount,
             expectedSpeakerCount: recording.expectedSpeakerCount,
             detectedSpeakerCount: detectedSpeakerCount,
+            continuity: .from(checkpoint: checkpoint),
             resources: collector.metrics(),
             failureDiagnostic: failureDiagnostic
         )
