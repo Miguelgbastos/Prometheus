@@ -96,13 +96,25 @@ final class Recording {
     var activeResultID: UUID?
     var createdByDeviceID: UUID?
     var expectedSpeakerCount: Int?
+    /// Identifica a sessão física que originou o áudio. O valor é opcional
+    /// para migrar com segurança as gravações já existentes, mas torna o
+    /// salvamento de um rascunho recuperado idempotente nas novas capturas.
+    var captureSessionID: UUID?
     @Relationship(deleteRule: .cascade, inverse: \AudioAsset.recording) var audioAsset: AudioAsset?
     @Relationship(deleteRule: .cascade, inverse: \ProcessingJob.recording) var processingJobs: [ProcessingJob]
     @Relationship(deleteRule: .cascade, inverse: \Transcript.recording) var transcripts: [Transcript]
     @Relationship(deleteRule: .cascade, inverse: \Speaker.recording) var speakers: [Speaker]
     @Relationship(deleteRule: .cascade, inverse: \MeetingAnalysis.recording) var analyses: [MeetingAnalysis]
 
-    init(title: String, createdAt: Date = .now, duration: TimeInterval, originalAudioPath: String, state: RecordingState = .completed, createdByDeviceID: UUID? = nil) {
+    init(
+        title: String,
+        createdAt: Date = .now,
+        duration: TimeInterval,
+        originalAudioPath: String,
+        state: RecordingState = .completed,
+        createdByDeviceID: UUID? = nil,
+        captureSessionID: UUID? = nil
+    ) {
         self.id = UUID()
         self.title = title
         self.createdAt = createdAt
@@ -116,6 +128,7 @@ final class Recording {
         self.activeResultID = nil
         self.createdByDeviceID = createdByDeviceID
         self.expectedSpeakerCount = nil
+        self.captureSessionID = captureSessionID
         self.audioAsset = nil
         self.processingJobs = []
         self.transcripts = []
@@ -372,12 +385,22 @@ struct RecordingDraft: Equatable {
     let duration: TimeInterval
     let createdAt: Date
     let timeline: AudioTimeline?
+    /// O mesmo identificador acompanha a recuperação para que um único áudio
+    /// nunca gere duas reuniões se a interface for reconstruída pelo sistema.
+    let sessionID: UUID
 
-    init(url: URL, duration: TimeInterval, createdAt: Date, timeline: AudioTimeline? = nil) {
+    init(
+        url: URL,
+        duration: TimeInterval,
+        createdAt: Date,
+        timeline: AudioTimeline? = nil,
+        sessionID: UUID = UUID()
+    ) {
         self.url = url
         self.duration = duration
         self.createdAt = createdAt
         self.timeline = timeline
+        self.sessionID = sessionID
     }
 
     var isSegmentedCapture: Bool { timeline != nil }

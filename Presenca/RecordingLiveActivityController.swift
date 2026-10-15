@@ -8,12 +8,46 @@ import Foundation
 final class RecordingLiveActivityController {
     private var activity: Activity<PrometheusRecordingActivityAttributes>?
     private var sessionID: UUID?
+    private var beginTask: Task<Void, Never>?
 
-    func begin() {
+    func begin(sessionID: UUID) {
+        guard ActivityAuthorizationInfo().areActivitiesEnabled, activity == nil, beginTask == nil else { return }
+
+        let existingActivities = Activity<PrometheusRecordingActivityAttributes>.activities
+        if let existing = existingActivities.first(where: { $0.attributes.sessionID == sessionID }) {
+            activity = existing
+            self.sessionID = sessionID
+            update(phase: .recording, elapsed: 0)
+            return
+        }
+
+        // Um controller novo pode encontrar uma Live Activity de um processo
+        // que já terminou. Primeiro a encerramos; só então criamos a atividade
+        // da captura atual, evitando duas atividades para o mesmo app.
+        beginTask = Task { @MainActor [weak self] in
+            for orphan in existingActivities {
+                await orphan.end(nil, dismissalPolicy: .immediate)
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.beginTask = nil
+            self.requestActivity(sessionID: sessionID)
+        }
+    }
+
+    func reconcileOrphanedActivities() {
+        guard activity == nil else { return }
+        let orphaned = Activity<PrometheusRecordingActivityAttributes>.activities
+        guard !orphaned.isEmpty else { return }
+        Task { @MainActor in
+            for orphan in orphaned {
+                await orphan.end(nil, dismissalPolicy: .immediate)
+            }
+        }
+    }
+
+    private func requestActivity(sessionID: UUID) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled, activity == nil else { return }
-
-        let id = UUID()
-        let attributes = PrometheusRecordingActivityAttributes(sessionID: id)
+        let attributes = PrometheusRecordingActivityAttributes(sessionID: sessionID)
         let content = content(phase: .recording, elapsed: 0)
 
         do {
@@ -22,12 +56,12 @@ final class RecordingLiveActivityController {
                 content: content,
                 pushType: nil
             )
-            sessionID = id
+            self.sessionID = sessionID
         } catch {
             // A gravação não depende da Live Activity. Falhar ao mostrá-la não
             // pode bloquear o microfone nem a preservação do áudio local.
             activity = nil
-            sessionID = nil
+            self.sessionID = nil
         }
     }
 
@@ -44,6 +78,8 @@ final class RecordingLiveActivityController {
     }
 
     func finish(elapsed: TimeInterval) {
+        beginTask?.cancel()
+        beginTask = nil
         guard let activity else { return }
         let finalContent = content(phase: .paused, elapsed: elapsed)
         Task { @MainActor in

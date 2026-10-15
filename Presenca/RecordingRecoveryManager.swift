@@ -4,15 +4,58 @@ import Foundation
 /// Diário separado do banco da biblioteca para que um encerramento inesperado
 /// nunca dependa de uma gravação SwiftData já concluída.
 enum RecordingRecoveryManager {
+    enum CapturePhase: String, Codable, Equatable {
+        case recording
+        case paused
+        case interrupted
+    }
+
     private struct Journal: Codable {
         let url: URL
         let createdAt: Date
         let sessionID: UUID?
+        let phase: CapturePhase?
+        let elapsed: TimeInterval?
+        let lastLifecycleEvent: String?
     }
 
-    static func saveJournal(for url: URL, createdAt: Date, sessionID: UUID? = nil) throws {
+    static func saveJournal(
+        for url: URL,
+        createdAt: Date,
+        sessionID: UUID? = nil,
+        phase: CapturePhase? = nil,
+        elapsed: TimeInterval? = nil,
+        lifecycleEvent: String? = nil
+    ) throws {
         guard let journalURL else { throw RecordingError.couldNotCreateRecoveryJournal }
-        try JSONEncoder().encode(Journal(url: url, createdAt: createdAt, sessionID: sessionID)).write(to: journalURL, options: .atomic)
+        let journal = Journal(
+            url: url,
+            createdAt: createdAt,
+            sessionID: sessionID,
+            phase: phase,
+            elapsed: elapsed,
+            lastLifecycleEvent: lifecycleEvent
+        )
+        try JSONEncoder().encode(journal).write(to: journalURL, options: .atomic)
+    }
+
+    /// Atualiza apenas o checkpoint técnico da captura ativa. O diário não
+    /// contém áudio, título ou transcrição; ele serve para preservar um único
+    /// rascunho e diagnosticar uma interrupção inesperada.
+    static func checkpoint(
+        phase: CapturePhase,
+        elapsed: TimeInterval,
+        lifecycleEvent: String
+    ) {
+        guard let journal = currentJournal() else { return }
+        try? saveJournal(
+            for: journal.url,
+            createdAt: journal.createdAt,
+            sessionID: journal.sessionID,
+            phase: phase,
+            elapsed: max(0, elapsed),
+            lifecycleEvent: lifecycleEvent
+        )
     }
 
     static func recoverableDraft() -> RecordingDraft? {
@@ -25,14 +68,32 @@ enum RecordingRecoveryManager {
         }
         if let sessionID = journal.sessionID,
            let result = try? recoverSession(at: journal.url, sessionID: sessionID) {
-            return RecordingDraft(url: journal.url, duration: result.timeline.duration, createdAt: journal.createdAt, timeline: result.timeline)
+            return RecordingDraft(
+                url: journal.url,
+                duration: result.timeline.duration,
+                createdAt: journal.createdAt,
+                timeline: result.timeline,
+                sessionID: journal.sessionID ?? UUID()
+            )
         }
         guard !journal.url.hasDirectoryPath,
               ((try? journal.url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0 else {
             return nil
         }
         let duration = (try? AVAudioPlayer(contentsOf: journal.url).duration) ?? 0
-        return RecordingDraft(url: journal.url, duration: duration, createdAt: journal.createdAt)
+        return RecordingDraft(
+            url: journal.url,
+            duration: duration,
+            createdAt: journal.createdAt,
+            sessionID: journal.sessionID ?? UUID()
+        )
+    }
+
+    /// Enquanto este diário existir, uma captura local ainda tem prioridade
+    /// sobre qualquer trabalho de transcrição em segundo plano.
+    static var hasActiveCapture: Bool {
+        guard let journal = currentJournal() else { return false }
+        return FileManager.default.fileExists(atPath: journal.url.path)
     }
 
     static func clearJournal(matching url: URL? = nil) {
@@ -42,6 +103,15 @@ enum RecordingRecoveryManager {
            let journal = try? JSONDecoder().decode(Journal.self, from: data),
            journal.url != url { return }
         try? FileManager.default.removeItem(at: journalURL)
+    }
+
+    private static func currentJournal() -> Journal? {
+        guard let journalURL,
+              let data = try? Data(contentsOf: journalURL),
+              let journal = try? JSONDecoder().decode(Journal.self, from: data) else {
+            return nil
+        }
+        return journal
     }
 
     /// Repara somente o índice manifest a partir de arquivos validados. A
@@ -65,5 +135,13 @@ enum RecordingRecoveryManager {
     private static var journalURL: URL? {
         try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
             .appendingPathComponent("active-recording.json")
+    }
+}
+
+/// A captura de áudio é o trabalho prioritário do aparelho. Processamentos
+/// derivados podem ser retomados depois; uma gravação não pode ser recriada.
+nonisolated enum RecordingPriorityPolicy {
+    static func allowsProcessing(activeCapture: Bool) -> Bool {
+        !activeCapture
     }
 }

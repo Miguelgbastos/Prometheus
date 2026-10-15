@@ -173,6 +173,23 @@ struct PresencaTests {
         #expect(AudioRouteRecoveryPolicy.decision(inputWasRemoved: true, inputIsAvailable: false) == .pauseAndAwaitInput)
     }
 
+    @Test func activeCaptureAlwaysTakesPriorityOverDerivedProcessing() {
+        #expect(!RecordingPriorityPolicy.allowsProcessing(activeCapture: true))
+        #expect(RecordingPriorityPolicy.allowsProcessing(activeCapture: false))
+    }
+
+    @Test @MainActor func recoveredDraftKeepsOneStableCaptureIdentity() {
+        let sessionID = UUID(uuidString: "00000000-0000-0000-0000-000000000042")!
+        let draft = RecordingDraft(
+            url: URL(fileURLWithPath: "/tmp/recovered.m4a"),
+            duration: 42,
+            createdAt: Date(timeIntervalSince1970: 42),
+            sessionID: sessionID
+        )
+
+        #expect(draft.sessionID == sessionID)
+    }
+
     @Test func legacyAbsoluteAudioPathsResolveInsideTheCurrentApplicationSupportDirectory() {
         let legacyPath = "/var/mobile/Containers/Data/Application/OLD-ID/Library/Application Support/OriginalAudio/reuniao.m4a"
         let resolved = RecordingFileManager.resolvedURL(for: legacyPath)

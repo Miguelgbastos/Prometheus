@@ -96,6 +96,14 @@ final class TranscriptionBackgroundTaskManager {
         let context = modelContainer.mainContext
         let monitor = ResourceMonitor()
         configure { [weak self] recordingID, userInitiated in
+            // Não iniciamos trabalho derivado enquanto existe uma captura
+            // local. Isso também protege um launch de BGTask de competir com
+            // a sessão de áudio que o usuário ainda está gravando.
+            guard RecordingPriorityPolicy.allowsProcessing(
+                activeCapture: RecordingRecoveryManager.hasActiveCapture
+            ) else {
+                return false
+            }
             let descriptor = FetchDescriptor<Recording>()
             guard let recordings = try? context.fetch(descriptor) else { return false }
             monitor.refresh()
@@ -171,7 +179,11 @@ final class TranscriptionBackgroundTaskManager {
     }
 
     func scheduleAutomaticProcessing(for schedule: ProcessingSchedule) {
-        guard automaticRegistered, !automaticRequestPending else { return }
+        guard automaticRegistered,
+              !automaticRequestPending,
+              RecordingPriorityPolicy.allowsProcessing(
+                activeCapture: RecordingRecoveryManager.hasActiveCapture
+              ) else { return }
         let request = BGProcessingTaskRequest(
             identifier: BackgroundTranscriptionPolicy.processingIdentifier
         )
@@ -192,6 +204,11 @@ final class TranscriptionBackgroundTaskManager {
     }
 
     func submitUserInitiated(recordingID: UUID) async -> Bool {
+        guard RecordingPriorityPolicy.allowsProcessing(
+            activeCapture: RecordingRecoveryManager.hasActiveCapture
+        ) else {
+            return false
+        }
         let identifier = BackgroundTranscriptionPolicy.continuedIdentifier(recordingID: recordingID)
         guard registerContinuedHandler(for: recordingID, identifier: identifier) else {
             return false

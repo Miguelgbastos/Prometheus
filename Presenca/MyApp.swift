@@ -9,45 +9,29 @@ nonisolated enum AppRuntime {
 
 @main
 struct PrometheusApp: App {
-    private let modelContainer: ModelContainer
     @State private var processing: ProcessingCoordinator
+    @State private var recordingEngine: RecordingEngine
+    @State private var library: LocalLibraryBootstrap
 
     init() {
         let coordinator = ProcessingCoordinator()
         _processing = State(initialValue: coordinator)
-        if !AppRuntime.isRunningTests {
-            TranscriptionTemporaryFileCleanup.cleanupOrphans()
-            TranscriptionBackgroundTaskManager.shared.registerAutomaticHandler()
-        }
-        do {
-            let container = try ModelContainer(for:
-                Recording.self,
-                AudioAsset.self,
-                Transcript.self,
-                TranscriptSegment.self,
-                Speaker.self,
-                MeetingAnalysis.self,
-                AnalysisItem.self,
-                ProcessingJob.self,
-                ProcessingResult.self
-            )
-            modelContainer = container
-            if !AppRuntime.isRunningTests {
-                TranscriptionBackgroundTaskManager.shared.configure(
-                    modelContainer: container,
-                    coordinator: coordinator
-                )
-            }
-        } catch {
-            fatalError("Não foi possível preparar a biblioteca local: \(error.localizedDescription)")
-        }
+        _recordingEngine = State(initialValue: RecordingEngine())
+        let localLibrary = LocalLibraryBootstrap()
+        _library = State(initialValue: localLibrary)
+        // Em um launch normal isso ainda ocorre no bootstrap do app. Se o
+        // iPhone acabou de reiniciar e os dados estiverem protegidos, a raiz
+        // tentará novamente após o primeiro desbloqueio, sem fatalError.
+        localLibrary.configureBackgroundProcessing(coordinator: coordinator)
     }
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            PrometheusRootView()
                 .environment(processing)
+                .environment(recordingEngine)
+                .environment(library)
         }
-        .modelContainer(modelContainer)
+        .modelContainer(library.modelContainer)
     }
 }

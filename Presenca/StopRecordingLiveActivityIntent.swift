@@ -21,7 +21,11 @@ enum RecordingLiveActivityActions {
 struct StopRecordingLiveActivityIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Parar gravação"
     static let description = IntentDescription("Encerra e salva a gravação atual do Prometheus.")
-    static var openAppWhenRun: Bool { false }
+    // O botão deve entregar a solicitação ao serviço de captura que possui o
+    // AVAudioRecorder vivo. Abrir o app torna a ação verificável; se o
+    // processo já tiver terminado, o próximo launch oferece o áudio
+    // recuperado em vez de exibir uma Live Activity presa.
+    static var openAppWhenRun: Bool { true }
 
     func perform() async throws -> some IntentResult {
         await MainActor.run {

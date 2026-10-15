@@ -6,10 +6,11 @@ import UIKit
 struct RecordView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
-    @State private var engine = RecordingEngine()
+    @Environment(RecordingEngine.self) private var engine
     @State private var title = ""
     @State private var pendingDraft: RecordingDraft?
     @State private var showingRecovery = false
+    @State private var saveError: String?
     @Environment(ProcessingCoordinator.self) private var processing
     @AppStorage("processingProfile") private var profileRaw = ProcessingProfile.balanced.rawValue
     @AppStorage("processingPreference") private var preferenceRaw = ProcessingPreference.iPhoneFirst.rawValue
@@ -44,6 +45,13 @@ struct RecordView: View {
                         .padding(.horizontal)
                 }
                 if case .failed(let error) = engine.state { Text(error).foregroundStyle(.red).multilineTextAlignment(.center).padding(.horizontal) }
+                if let saveError {
+                    Text(saveError)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
+                }
                 Spacer()
                 HStack(spacing: 24) {
                     if isRecordingOrPaused {
@@ -104,11 +112,30 @@ struct RecordView: View {
     }
     private func saveDraft() {
         guard let pendingDraft else { return }
+        let originalAudioPath = RecordingFileManager.persistentPath(for: pendingDraft.url)
+
+        // A restauração pode ser apresentada novamente caso o SwiftUI
+        // reconstrua a tela. A sessão e o arquivo são a mesma captura, então
+        // nunca criamos uma segunda reunião para eles.
+        let descriptor = FetchDescriptor<Recording>()
+        if let existing = try? modelContext.fetch(descriptor).first(where: {
+            $0.captureSessionID == pendingDraft.sessionID || $0.originalAudioPath == originalAudioPath
+        }) {
+            engine.markSaved(pendingDraft)
+            self.pendingDraft = nil
+            saveError = nil
+            // A existência já persistida é suficiente: não recriamos job,
+            // áudio ou resultados e preservamos a referência original.
+            _ = existing
+            return
+        }
+
         let recording = Recording(
             title: title,
             createdAt: pendingDraft.createdAt,
             duration: pendingDraft.duration,
-            originalAudioPath: RecordingFileManager.persistentPath(for: pendingDraft.url)
+            originalAudioPath: originalAudioPath,
+            captureSessionID: pendingDraft.sessionID
         )
         let asset = RecordingFileManager.makeAsset(for: pendingDraft)
         recording.expectedSpeakerCount = expectedSpeakerCount == 0
@@ -118,7 +145,13 @@ struct RecordView: View {
         recording.audioAsset = asset
         modelContext.insert(recording)
         modelContext.insert(asset)
-        try? modelContext.save()
+        do {
+            try modelContext.save()
+        } catch {
+            modelContext.rollback()
+            saveError = "Não foi possível salvar a reunião local. O áudio continua preservado e pode ser tentado novamente."
+            return
+        }
         engine.markSaved(pendingDraft)
         let profile = ProcessingProfile(rawValue: profileRaw) ?? .balanced
         let preference = ProcessingPreference(rawValue: preferenceRaw) ?? .iPhoneFirst
@@ -140,6 +173,7 @@ struct RecordView: View {
             )
         }
         self.pendingDraft = nil
+        saveError = nil
     }
 
     private func discardDraft() {
@@ -236,6 +270,7 @@ struct MeetingDetailView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
     @Environment(ProcessingCoordinator.self) private var processing
+    @Environment(RecordingEngine.self) private var recordingEngine
     let recording: Recording
     @AppStorage("processingProfile") private var profileRaw = ProcessingProfile.balanced.rawValue
     @AppStorage("processingPreference") private var preferenceRaw = ProcessingPreference.iPhoneFirst.rawValue
@@ -249,6 +284,7 @@ struct MeetingDetailView: View {
     @State private var isPreparingExport = false
     @State private var exportError: String?
     @State private var sharedExport: SharedMeetingExport?
+    @State private var processingDeferredForCapture = false
 
     var body: some View {
         List {
@@ -342,6 +378,11 @@ struct MeetingDetailView: View {
                     .compactMap(\.lastErrorMessage)
                     .last {
                     Text(message).font(.footnote).foregroundStyle(.red)
+                }
+                if processingDeferredForCapture {
+                    Text("A transcrição será iniciada depois que a gravação atual terminar.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
             }
             Section("Transcrição") {
@@ -675,6 +716,12 @@ struct MeetingDetailView: View {
     private var processNowButton: some View {
         Button("Processar agora") {
             Task {
+                let activeCapture = recordingEngine.isCapturing || RecordingRecoveryManager.hasActiveCapture
+                guard RecordingPriorityPolicy.allowsProcessing(activeCapture: activeCapture) else {
+                    processingDeferredForCapture = true
+                    return
+                }
+                processingDeferredForCapture = false
                 resources.refresh()
                 if !(await TranscriptionBackgroundTaskManager.shared.submitUserInitiated(
                     recordingID: recording.id

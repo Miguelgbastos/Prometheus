@@ -5,6 +5,7 @@ struct ContentView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
     @Environment(ProcessingCoordinator.self) private var processing
+    @Environment(RecordingEngine.self) private var recordingEngine
     @Query private var recordings: [Recording]
     @State private var capabilities = DeviceCapabilityService()
     @State private var resources = ResourceMonitor()
@@ -44,6 +45,11 @@ struct ContentView: View {
 
     private func recoverAndResumePendingProcessing() async {
         guard !AppRuntime.isRunningTests else { return }
+        // Uma gravação local tem precedência total. Evita que uma tarefa de
+        // transcrição iniciada anteriormente concorra por CPU/áudio, e impede
+        // que o scheduler acorde o app para processar enquanto há captura.
+        let activeCapture = recordingEngine.isCapturing || RecordingRecoveryManager.hasActiveCapture
+        guard RecordingPriorityPolicy.allowsProcessing(activeCapture: activeCapture) else { return }
         resources.refresh()
         // Mantém o idioma pronto antes de haver uma reunião para processar.
         // Isso evita que o primeiro job dependa de o usuário abrir Ajustes.
@@ -94,4 +100,5 @@ struct ContentView: View {
     ContentView()
         .modelContainer(for: [Recording.self, AudioAsset.self, Transcript.self, TranscriptSegment.self, Speaker.self, MeetingAnalysis.self, AnalysisItem.self, ProcessingJob.self, ProcessingResult.self], inMemory: true)
         .environment(ProcessingCoordinator())
+        .environment(RecordingEngine())
 }

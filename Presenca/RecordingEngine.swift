@@ -32,8 +32,10 @@ final class RecordingEngine: NSObject {
     private var recorder: AVAudioRecorder?
     private var recordingURL: URL?
     private var recordingStartedAt: Date?
+    private var recordingSessionID: UUID?
     private var timer: Timer?
     private var isStopping = false
+    private var lastJournalCheckpointElapsed: TimeInterval = 0
     /// A capacidade `audio` mantém a captura viva em segundo plano. Esta tarefa
     /// complementar dá tempo para preservar o manifesto caso o sistema venha a
     /// suspender o processo enquanto a gravação ainda está ativa.
@@ -55,6 +57,10 @@ final class RecordingEngine: NSObject {
         }
         interruptionController.onEvent = { [weak self] event in self?.handleSessionEvent(event) }
         interruptionController.start()
+    }
+
+    var isCapturing: Bool {
+        state == .recording || state == .paused || state == .interrupted
     }
 
     func requestPermission() async -> Bool {
@@ -79,7 +85,16 @@ final class RecordingEngine: NSObject {
             }
             try audioSession.activateForRecording()
             let url = try RecordingFileManager.makeImmutableAudioURL()
-            try RecordingRecoveryManager.saveJournal(for: url, createdAt: .now)
+            let startedAt = Date.now
+            let sessionID = UUID()
+            try RecordingRecoveryManager.saveJournal(
+                for: url,
+                createdAt: startedAt,
+                sessionID: sessionID,
+                phase: .recording,
+                elapsed: 0,
+                lifecycleEvent: "recordingStarted"
+            )
             let settings: [String: Any] = [
                 AVFormatIDKey: kAudioFormatMPEG4AAC,
                 AVSampleRateKey: 44_100,
@@ -93,9 +108,11 @@ final class RecordingEngine: NSObject {
             guard recorder.record() else { throw RecordingError.couldNotStart }
             self.recorder = recorder
             recordingURL = url
-            recordingStartedAt = .now
+            recordingStartedAt = startedAt
+            recordingSessionID = sessionID
             elapsed = 0
             inputLevel = 0
+            lastJournalCheckpointElapsed = 0
             statusNotice = nil
             state = .recording
             captureBenchmark.start(
@@ -111,7 +128,7 @@ final class RecordingEngine: NSObject {
             )
             beginBackgroundProtectionIfNeeded()
             startTimer()
-            liveActivity.begin()
+            liveActivity.begin(sessionID: sessionID)
         } catch {
             fail(error.localizedDescription)
         }
@@ -130,6 +147,11 @@ final class RecordingEngine: NSObject {
             route: .current(),
             force: true
         )
+        RecordingRecoveryManager.checkpoint(
+            phase: .paused,
+            elapsed: recorder.currentTime,
+            lifecycleEvent: reason
+        )
         liveActivity.pause(elapsed: recorder.currentTime)
     }
 
@@ -144,13 +166,20 @@ final class RecordingEngine: NSObject {
         guard recorder.record() else { fail(RecordingError.couldNotStart.localizedDescription); return }
         state = .recording
         statusNotice = nil
+        RecordingRecoveryManager.checkpoint(
+            phase: .recording,
+            elapsed: recorder.currentTime,
+            lifecycleEvent: "recordingResumed"
+        )
         captureBenchmark.recordInterruption("Retomada da gravação", route: .current())
         startTimer()
         liveActivity.updateRecording(elapsed: recorder.currentTime)
     }
 
     func stop() -> RecordingDraft? {
-        guard let recorder, let url = recordingURL else { return nil }
+        guard !isStopping, let recorder, let url = recordingURL else { return nil }
+        isStopping = true
+        defer { isStopping = false }
         let inMemoryDuration = recorder.currentTime
         recorder.stop()
         let duration = RecordingFileManager.duration(of: url) ?? inMemoryDuration
@@ -168,9 +197,12 @@ final class RecordingEngine: NSObject {
         timer?.invalidate()
         self.recorder = nil
         recordingURL = nil
+        let startedAt = recordingStartedAt ?? .now
         recordingStartedAt = nil
+        let sessionID = recordingSessionID ?? UUID()
+        recordingSessionID = nil
         state = .idle
-        let draft = RecordingDraft(url: url, duration: duration, createdAt: .now)
+        let draft = RecordingDraft(url: url, duration: duration, createdAt: startedAt, sessionID: sessionID)
         elapsed = 0
         inputLevel = 0
         audioSession.deactivateAfterRecording()
@@ -186,6 +218,12 @@ final class RecordingEngine: NSObject {
 
     func recoverAfterLaunch() {
         recoverableDraft = RecordingRecoveryManager.recoverableDraft()
+        // Um processo novo não pode se reconectar com segurança a um
+        // AVAudioRecorder anterior. A atividade antiga deve ser encerrada e o
+        // áudio fechado é oferecido como um rascunho único para salvar.
+        if state == .idle {
+            liveActivity.reconcileOrphanedActivities()
+        }
         if case .interrupted = state { state = .idle }
     }
 
@@ -207,12 +245,22 @@ final class RecordingEngine: NSObject {
         beginBackgroundProtectionIfNeeded()
         statusNotice = "Gravando em segundo plano neste iPhone."
         captureBenchmark.recordEvent("enteredBackground", route: .current())
+        RecordingRecoveryManager.checkpoint(
+            phase: .recording,
+            elapsed: elapsed,
+            lifecycleEvent: "enteredBackground"
+        )
     }
 
     func returnedToForeground() {
         guard state == .recording else { return }
         statusNotice = nil
         captureBenchmark.recordEvent("returnedToForeground", route: .current())
+        RecordingRecoveryManager.checkpoint(
+            phase: .recording,
+            elapsed: elapsed,
+            lifecycleEvent: "returnedToForeground"
+        )
     }
 
     private func startTimer() {
@@ -229,6 +277,14 @@ final class RecordingEngine: NSObject {
         recorder.updateMeters()
         elapsed = recorder.currentTime
         inputLevel = Self.normalizedLevel(fromDecibels: recorder.averagePower(forChannel: 0))
+        if elapsed - lastJournalCheckpointElapsed >= 15 {
+            lastJournalCheckpointElapsed = elapsed
+            RecordingRecoveryManager.checkpoint(
+                phase: .recording,
+                elapsed: elapsed,
+                lifecycleEvent: "checkpoint"
+            )
+        }
         captureBenchmark.record(
             recordedDuration: elapsed,
             resources: benchmarkResources,
@@ -237,10 +293,17 @@ final class RecordingEngine: NSObject {
     }
 
     private func fail(_ message: String) {
+        let wasInterrupted = state == .interrupted
         lastError = message
         state = .failed(message)
         captureBenchmark.recordInterruption("Falha: \(message)", route: .current())
         captureBenchmark.discard()
+        let phase: RecordingRecoveryManager.CapturePhase = wasInterrupted ? .interrupted : .paused
+        RecordingRecoveryManager.checkpoint(
+            phase: phase,
+            elapsed: elapsed,
+            lifecycleEvent: "failure"
+        )
         endBackgroundProtection()
         liveActivity.finish(elapsed: elapsed)
     }
@@ -276,6 +339,11 @@ final class RecordingEngine: NSObject {
             pause(reason: "Pausada por interrupção do sistema")
             state = .interrupted
             statusNotice = "A gravação foi pausada por uma interrupção. Toque em Retomar quando estiver pronto."
+            RecordingRecoveryManager.checkpoint(
+                phase: .interrupted,
+                elapsed: elapsed,
+                lifecycleEvent: "systemInterruption"
+            )
             liveActivity.interrupt(elapsed: elapsed)
         case .resumeRecommended:
             guard case .interrupted = state else { return }
@@ -298,6 +366,11 @@ final class RecordingEngine: NSObject {
                 pause(reason: "Pausada porque não há entrada de áudio disponível")
                 state = .interrupted
                 statusNotice = "A entrada de áudio foi removida. Conecte ou selecione um microfone e toque em Retomar."
+                RecordingRecoveryManager.checkpoint(
+                    phase: .interrupted,
+                    elapsed: elapsed,
+                    lifecycleEvent: "inputUnavailable"
+                )
                 liveActivity.interrupt(elapsed: elapsed)
             case .continueRecording:
                 break
@@ -307,6 +380,11 @@ final class RecordingEngine: NSObject {
             pause(reason: "Pausada após reinício dos serviços de áudio")
             state = .interrupted
             statusNotice = "Os serviços de áudio foram reiniciados. Toque em Retomar para configurar a sessão novamente."
+            RecordingRecoveryManager.checkpoint(
+                phase: .interrupted,
+                elapsed: elapsed,
+                lifecycleEvent: "mediaServicesReset"
+            )
             liveActivity.interrupt(elapsed: elapsed)
         }
     }
