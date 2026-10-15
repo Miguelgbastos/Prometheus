@@ -141,6 +141,15 @@ também compara essa referência com a contagem detectada. Essa leitura é um
 indicador de clustering, não uma métrica de DER; DER e overlap só serão aceitos
 com um conjunto de referência rotulado, separado de reuniões privadas.
 
+### Evidência física coletada
+
+- 15 de outubro de 2026 — caso de 6min18s concluído no iPhone: 7 trechos de
+  transcrição local em 11,96s, uma janela de diarização concluída em 4,34s,
+  térmica nominal, pico de memória residente de 776,8 MB e um falante
+  detectado. A quantidade esperada estava em modo automático, portanto este
+  caso não avalia o desvio da contagem. O M4A original permaneceu local,
+  separado dos relatórios técnicos.
+
 ## Deliberadamente fora desta entrega
 
 - Inferência de fala/diarização/LLM.
