@@ -146,6 +146,11 @@ fronteiras consecutivas compartilham algum cluster global. É uma evidência
 agregada de continuidade de identidade, não uma afirmação de acerto; nenhum ID
 de falante ou embedding é escrito no diagnóstico.
 
+As execuções físicas podem ser etiquetadas como 5m, 30m, 60m ou 120m por
+argumento de lançamento do build de diagnóstico. O diagnóstico registra se a
+duração planejada foi atingida dentro de uma tolerância de 10% (limitada a dois
+minutos), mas essa marca sozinha não certifica o Gate B.
+
 ### Evidência física coletada
 
 - 15 de outubro de 2026 — caso de 6min18s concluído no iPhone: 7 trechos de

@@ -3,8 +3,45 @@ import Foundation
 /// Evidência técnica local para o Gate B. O relatório não contém texto,
 /// nomes, identificadores da reunião, caminhos de arquivos nem embeddings.
 nonisolated enum DiarizationBenchmarkReporter {
-    static let schemaVersion = 2
+    static let schemaVersion = 3
     static let maximumStoredReports = 100
+
+    enum Scenario: String, Codable, Sendable, CaseIterable {
+        case fiveMinutes = "5m"
+        case thirtyMinutes = "30m"
+        case sixtyMinutes = "60m"
+        case oneTwentyMinutes = "120m"
+
+        var plannedDuration: TimeInterval {
+            switch self {
+            case .fiveMinutes: 5 * 60
+            case .thirtyMinutes: 30 * 60
+            case .sixtyMinutes: 60 * 60
+            case .oneTwentyMinutes: 120 * 60
+            }
+        }
+
+        /// Uma margem proporcional absorve o momento exato de parar sem
+        /// declarar como cenário completo uma sessão materialmente curta.
+        var toleratedShortfall: TimeInterval {
+            min(120, plannedDuration * 0.1)
+        }
+
+        static func fromLaunchArguments(
+            _ arguments: [String] = ProcessInfo.processInfo.arguments
+        ) -> Scenario? {
+            guard let flagIndex = arguments.firstIndex(of: "-diarizationBenchmarkScenario"),
+                  arguments.indices.contains(flagIndex + 1) else {
+                return nil
+            }
+            return Scenario(rawValue: arguments[flagIndex + 1])
+        }
+    }
+
+    enum ScenarioDurationStatus: String, Codable, Sendable, Equatable {
+        case completedDuration
+        case incompleteDuration
+    }
 
     enum Outcome: String, Codable, Sendable, Equatable {
         case completed
@@ -99,6 +136,8 @@ nonisolated enum DiarizationBenchmarkReporter {
         let finishedAt: Date
         let outcome: Outcome
         let profile: String
+        let scenario: Scenario?
+        let scenarioDurationStatus: ScenarioDurationStatus?
         let audioDurationSeconds: TimeInterval
         let elapsedProcessingSeconds: TimeInterval
         let expectedWindowCount: Int
@@ -131,6 +170,7 @@ nonisolated enum DiarizationBenchmarkReporter {
             finishedAt: Date = .now,
             outcome: Outcome,
             profile: ProcessingProfile,
+            scenario: Scenario?,
             audioDurationSeconds: TimeInterval,
             elapsedProcessingSeconds: TimeInterval,
             expectedWindowCount: Int,
@@ -141,12 +181,20 @@ nonisolated enum DiarizationBenchmarkReporter {
             resources: ResourceMetrics,
             failureDiagnostic: FailureDiagnostic?
         ) {
+            let sanitizedAudioDuration = max(0, audioDurationSeconds)
+            let durationStatus = scenario.map {
+                sanitizedAudioDuration >= $0.plannedDuration - $0.toleratedShortfall
+                    ? ScenarioDurationStatus.completedDuration
+                    : .incompleteDuration
+            }
             self.id = id
             self.schemaVersion = DiarizationBenchmarkReporter.schemaVersion
             self.finishedAt = finishedAt
             self.outcome = outcome
             self.profile = profile.rawValue
-            self.audioDurationSeconds = max(0, audioDurationSeconds)
+            self.scenario = scenario
+            self.audioDurationSeconds = sanitizedAudioDuration
+            self.scenarioDurationStatus = durationStatus
             self.elapsedProcessingSeconds = max(0, elapsedProcessingSeconds)
             self.expectedWindowCount = max(0, expectedWindowCount)
             self.completedWindowCount = min(

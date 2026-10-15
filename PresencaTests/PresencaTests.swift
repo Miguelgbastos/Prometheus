@@ -89,6 +89,7 @@ struct PresencaTests {
             finishedAt: Date(timeIntervalSince1970: 2_000),
             outcome: .completed,
             profile: .quality,
+            scenario: .thirtyMinutes,
             audioDurationSeconds: 1_200,
             elapsedProcessingSeconds: 300,
             expectedWindowCount: 2,
@@ -119,6 +120,7 @@ struct PresencaTests {
         #expect(report.realTimeFactor == 0.25)
         #expect(report.speakerCountDifference == 0)
         #expect(report.continuity.boundaryContinuityCoverage == 1)
+        #expect(report.scenarioDurationStatus == .incompleteDuration)
 
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("PrometheusDiarizationBenchmark-\(UUID().uuidString)", isDirectory: true)
@@ -170,6 +172,17 @@ struct PresencaTests {
         #expect(metrics.adjacentWindowBoundaryCount == 1)
         #expect(metrics.boundariesWithSharedSpeakerCount == 1)
         #expect(metrics.boundaryContinuityCoverage == 1)
+    }
+
+    @Test func diarizationBenchmarkScenarioRequiresThePlannedDuration() {
+        #expect(DiarizationBenchmarkReporter.Scenario.fiveMinutes.plannedDuration == 300)
+        #expect(DiarizationBenchmarkReporter.Scenario.oneTwentyMinutes.toleratedShortfall == 120)
+        #expect(DiarizationBenchmarkReporter.Scenario.fromLaunchArguments([
+            "Prometheus", "-diarizationBenchmarkScenario", "60m"
+        ]) == .sixtyMinutes)
+        #expect(DiarizationBenchmarkReporter.Scenario.fromLaunchArguments([
+            "Prometheus", "-diarizationBenchmarkScenario"
+        ]) == nil)
     }
 
     @Test func macFallbackStartsThirtyMinutesLater() {

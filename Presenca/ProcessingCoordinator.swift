@@ -885,6 +885,7 @@ final class ProcessingCoordinator {
         let report = DiarizationBenchmarkReporter.Report(
             outcome: outcome,
             profile: profile,
+            scenario: DiarizationBenchmarkReporter.Scenario.fromLaunchArguments(),
             audioDurationSeconds: recording.duration,
             elapsedProcessingSeconds: Date.now.timeIntervalSince(startedAt),
             expectedWindowCount: expectedWindowCount,

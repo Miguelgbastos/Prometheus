@@ -36,6 +36,14 @@ resultado de contagem, continuidade de identidade entre janelas, térmica e
 ausência de encerramento pelo sistema. DER, sobreposição e splits/merges só
 podem ser aprovados contra um conjunto de referência rotulado e separado das
 reuniões pessoais do usuário.
+
+Para etiquetar uma execução física no Xcode, acrescente
+`-diarizationBenchmarkScenario` seguido de `5m`, `30m`, `60m` ou `120m` aos
+argumentos de lançamento. O relatório registra o cenário e indica apenas se a
+duração atingiu o mínimo com tolerância de 10% (até dois minutos). Essa marca
+não aprova o Gate B por si só: o relatório ainda precisa mostrar conclusão,
+recursos adequados e continuidade, e os critérios de qualidade exigem uma base
+rotulada independente.
 ## Capture Gate / RecorderLab
 
 Em um build de diagnóstico, iniciar o app com o argumento de lançamento
