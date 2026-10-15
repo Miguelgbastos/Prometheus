@@ -83,6 +83,57 @@ struct PresencaTests {
         #expect(reports.count == 2)
     }
 
+    @Test func diarizationBenchmarkPersistsOnlyTechnicalMetrics() throws {
+        let report = DiarizationBenchmarkReporter.Report(
+            id: UUID(uuidString: "00000000-0000-0000-0000-000000000002")!,
+            finishedAt: Date(timeIntervalSince1970: 2_000),
+            outcome: .completed,
+            profile: .quality,
+            audioDurationSeconds: 1_200,
+            elapsedProcessingSeconds: 300,
+            expectedWindowCount: 2,
+            completedWindowCount: 2,
+            detectedSpeakerCount: 4,
+            resources: .init(
+                peakResidentMemoryBytes: 123_456,
+                peakCPUPercent: 77.5,
+                highestThermalState: .fair,
+                initialBatteryLevel: 0.8,
+                finalBatteryLevel: 0.7
+            ),
+            failureDiagnostic: nil
+        )
+
+        let data = try DiarizationBenchmarkReporter.encoded(report)
+        let json = try #require(String(data: data, encoding: .utf8))
+        #expect(!json.contains("reunião confidencial"))
+        #expect(!json.contains("/var/mobile/Containers"))
+        #expect(!json.contains("participante"))
+        #expect(report.coverage == 1)
+        #expect(report.realTimeFactor == 0.25)
+
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PrometheusDiarizationBenchmark-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = try DiarizationBenchmarkReporter.persist(report, in: directory)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decoded = try decoder.decode(
+            DiarizationBenchmarkReporter.Report.self,
+            from: Data(contentsOf: url)
+        )
+        #expect(decoded == report)
+    }
+
+    @Test func diarizationBenchmarkClassifiesStableFailures() {
+        #expect(DiarizationBenchmarkReporter.FailureDiagnostic.classify(
+            OnDeviceDiarizationError.modelsUnavailable
+        ) == .modelsUnavailable)
+        #expect(DiarizationBenchmarkReporter.FailureDiagnostic.classify(
+            OnDeviceDiarizationError.noSpeech
+        ) == .noSpeech)
+    }
+
     @Test func macFallbackStartsThirtyMinutesLater() {
         let reference = Date(timeIntervalSince1970: 1_000)
         #expect(RecordingPolicy.fallbackDate(from: reference) == reference.addingTimeInterval(30 * 60))

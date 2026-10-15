@@ -20,7 +20,7 @@ processamento local antes de sincronização ou integrações.
   Privacidade.
 - Documentação de arquitetura, fluxo de dados, privacidade, testes e ADRs.
 
-## Encerrado por aceite do produto — Gate A: confiabilidade de áudio
+## Certificado por aceite do produto — Gate A: confiabilidade de áudio
 
 O caminho de captura validado no iPhone usa `AVAudioRecorder` com AAC em um
 arquivo `.m4a` contínuo, com o modo de áudio apropriado em segundo plano,
@@ -103,16 +103,16 @@ abaixo registra apenas métricas de verificação, sem áudio ou transcrição.
   térmico nominal. A rota teve uma atualização de categoria de áudio, sem
   troca de entrada.
 
-O cenário de 2 horas com a tela bloqueada não foi executado. Em 14 de outubro
-de 2026, o usuário autorizou o encerramento operacional do Gate A com a
-evidência disponível para que o desenvolvimento prossiga. Isso **não** declara
-que o benchmark de duas horas passou e não substitui sua evidência física. Se
-for retomado, deve incluir rota Bluetooth e recuperação.
+O cenário de 2 horas com a tela bloqueada não foi executado. Em 15 de outubro
+de 2026, o responsável pelo produto certificou o Gate A com a evidência
+disponível para que o desenvolvimento siga para o Gate B. O benchmark de duas
+horas continua útil como observabilidade operacional e, se retomado, deve
+incluir rota Bluetooth e recuperação.
 
-## Acompanhamento de confiabilidade da captura
+## Acompanhamento operacional de confiabilidade da captura
 
-- Executar e registrar o benchmark físico de duas horas antes de uma
-  certificação de confiabilidade para reuniões longas.
+- Executar e registrar o benchmark físico de duas horas como evidência
+  operacional contínua para reuniões longas.
 - Manter a transcrição fora do caminho de gravação. Ela prepara os assets de
   idioma gerenciados pelo sistema com `AssetInventory` e só inicia depois que o
   arquivo original foi fechado e salvo.
@@ -126,6 +126,15 @@ for retomado, deve incluir rota Bluetooth e recuperação.
 3. Fila de processamento recuperável e monitor de recursos.
 4. Inteligência local estruturada e análise em chunks.
 5. iCloud opcional, exportação, webhooks e StoreKit, cada um em entrega isolada.
+
+## Fase atual — Gate B: diarização local
+
+O foco agora é medir a identificação local de falantes em janelas de dez
+minutos, preservando identidade global e retomada por checkpoint. Cada tentativa
+gera um relatório técnico local sem conteúdo da reunião: duração, cobertura das
+janelas, contagem de falantes, tempo de processamento, pico de memória e CPU,
+estado térmico e categoria estável de falha. Os cenários de 5, 30, 60 e 120
+minutos continuam necessários para a decisão de produto do Gate B.
 
 ## Deliberadamente fora desta entrega
 

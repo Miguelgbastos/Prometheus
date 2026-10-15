@@ -142,6 +142,7 @@ final class ProcessingCoordinator {
     private(set) var liveTranscriptText = ""
     private(set) var liveTranscriptSegments: [TranscriptSegmentDraft] = []
     private var activeRecordingIDs: Set<UUID> = []
+    private var activeDiarizationBenchmark: DiarizationBenchmarkCollector?
     private let workerGate = TranscriptionWorkerGate()
 
     private func hasUsableTranscript(for recording: Recording) -> Bool {
@@ -617,6 +618,14 @@ final class ProcessingCoordinator {
             let diarization: DiarizationDraft?
             var diarizationNotice: String?
             if ProcessingProfilePolicy.runsAutomaticDiarization(for: profile) {
+                let diarizationStartedAt = Date.now
+                let benchmark = DiarizationBenchmarkCollector()
+                activeDiarizationBenchmark = benchmark
+                defer {
+                    if activeDiarizationBenchmark === benchmark {
+                        activeDiarizationBenchmark = nil
+                    }
+                }
                 do {
                     diarization = try await FluidAudioDiarizationProvider().diarize(
                         audio: AudioAssetDescriptor(
@@ -635,9 +644,39 @@ final class ProcessingCoordinator {
                             )
                         }
                     )
+                    persistDiarizationBenchmark(
+                        outcome: .completed,
+                        recording: recording,
+                        job: job,
+                        profile: profile,
+                        diarization: diarization,
+                        collector: benchmark,
+                        startedAt: diarizationStartedAt,
+                        failureDiagnostic: nil
+                    )
                 } catch is CancellationError {
+                    persistDiarizationBenchmark(
+                        outcome: .cancelled,
+                        recording: recording,
+                        job: job,
+                        profile: profile,
+                        diarization: nil,
+                        collector: benchmark,
+                        startedAt: diarizationStartedAt,
+                        failureDiagnostic: nil
+                    )
                     throw CancellationError()
                 } catch {
+                    persistDiarizationBenchmark(
+                        outcome: .failed,
+                        recording: recording,
+                        job: job,
+                        profile: profile,
+                        diarization: nil,
+                        collector: benchmark,
+                        startedAt: diarizationStartedAt,
+                        failureDiagnostic: .classify(error)
+                    )
                     guard DiarizationFallbackPolicy.shouldCompleteTranscript(after: error) else {
                         throw error
                     }
@@ -823,6 +862,41 @@ final class ProcessingCoordinator {
         _ = try? TranscriptionBenchmarkReporter.persist(report)
     }
 
+    /// Métricas de validação do Gate B. O diagnóstico é um artefato técnico
+    /// local e não leva conteúdo da reunião, nomes, caminhos ou embeddings.
+    private func persistDiarizationBenchmark(
+        outcome: DiarizationBenchmarkReporter.Outcome,
+        recording: Recording,
+        job: ProcessingJob,
+        profile: ProcessingProfile,
+        diarization: DiarizationDraft?,
+        collector: DiarizationBenchmarkCollector,
+        startedAt: Date,
+        failureDiagnostic: DiarizationBenchmarkReporter.FailureDiagnostic?
+    ) {
+        let expectedWindowCount = TranscriptionChunkingPolicy(
+            chunkDuration: 10 * 60,
+            overlap: 0
+        ).chunks(for: recording.duration).count
+        let completedWindowCount = job.diarizationCheckpointData
+            .flatMap { try? JSONDecoder().decode(DiarizationCheckpoint.self, from: $0) }?
+            .windows
+            .count ?? 0
+        let detectedSpeakerCount = Set(diarization?.segments.map(\.speakerID) ?? []).count
+        let report = DiarizationBenchmarkReporter.Report(
+            outcome: outcome,
+            profile: profile,
+            audioDurationSeconds: recording.duration,
+            elapsedProcessingSeconds: Date.now.timeIntervalSince(startedAt),
+            expectedWindowCount: expectedWindowCount,
+            completedWindowCount: completedWindowCount,
+            detectedSpeakerCount: detectedSpeakerCount,
+            resources: collector.metrics(),
+            failureDiagnostic: failureDiagnostic
+        )
+        _ = try? DiarizationBenchmarkReporter.persist(report)
+    }
+
     private func expireProcessingJobIfNeeded(
         _ job: ProcessingJob,
         recording: Recording,
@@ -865,6 +939,7 @@ final class ProcessingCoordinator {
         label: String,
         recordingID: UUID
     ) {
+        activeDiarizationBenchmark?.sample()
         let pipelineProgress = 0.75 + (value * 0.25)
         transcriptionProgress = max(transcriptionProgress, pipelineProgress)
         transcriptionProgressLabel = label

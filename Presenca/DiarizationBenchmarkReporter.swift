@@ -1,0 +1,210 @@
+import Foundation
+
+/// Evidência técnica local para o Gate B. O relatório não contém texto,
+/// nomes, identificadores da reunião, caminhos de arquivos nem embeddings.
+nonisolated enum DiarizationBenchmarkReporter {
+    static let schemaVersion = 1
+    static let maximumStoredReports = 100
+
+    enum Outcome: String, Codable, Sendable, Equatable {
+        case completed
+        case failed
+        case cancelled
+    }
+
+    enum FailureDiagnostic: String, Codable, Sendable, Equatable {
+        case noSpeech
+        case modelsUnavailable
+        case unavailable
+        case unexpected
+
+        static func classify(_ error: Error) -> FailureDiagnostic {
+            switch error as? OnDeviceDiarizationError {
+            case .noSpeech: .noSpeech
+            case .modelsUnavailable: .modelsUnavailable
+            case .unavailable: .unavailable
+            case nil: .unexpected
+            }
+        }
+    }
+
+    enum ThermalState: String, Codable, Sendable, Equatable, Comparable {
+        case nominal
+        case fair
+        case serious
+        case critical
+
+        private var rank: Int {
+            switch self {
+            case .nominal: 0
+            case .fair: 1
+            case .serious: 2
+            case .critical: 3
+            }
+        }
+
+        static func < (lhs: ThermalState, rhs: ThermalState) -> Bool {
+            lhs.rank < rhs.rank
+        }
+    }
+
+    struct ResourceMetrics: Codable, Sendable, Equatable {
+        let peakResidentMemoryBytes: Int64
+        let peakCPUPercent: Double
+        let highestThermalState: ThermalState
+        let initialBatteryLevel: Double?
+        let finalBatteryLevel: Double?
+    }
+
+    struct Report: Codable, Sendable, Equatable, Identifiable {
+        let id: UUID
+        let schemaVersion: Int
+        let finishedAt: Date
+        let outcome: Outcome
+        let profile: String
+        let audioDurationSeconds: TimeInterval
+        let elapsedProcessingSeconds: TimeInterval
+        let expectedWindowCount: Int
+        let completedWindowCount: Int
+        let detectedSpeakerCount: Int
+        let resources: ResourceMetrics
+        let failureDiagnostic: FailureDiagnostic?
+
+        var coverage: Double {
+            guard expectedWindowCount > 0 else { return 0 }
+            return min(1, max(0, Double(completedWindowCount) / Double(expectedWindowCount)))
+        }
+
+        var realTimeFactor: Double? {
+            guard audioDurationSeconds > 0, elapsedProcessingSeconds > 0 else { return nil }
+            return elapsedProcessingSeconds / audioDurationSeconds
+        }
+
+        init(
+            id: UUID = UUID(),
+            finishedAt: Date = .now,
+            outcome: Outcome,
+            profile: ProcessingProfile,
+            audioDurationSeconds: TimeInterval,
+            elapsedProcessingSeconds: TimeInterval,
+            expectedWindowCount: Int,
+            completedWindowCount: Int,
+            detectedSpeakerCount: Int,
+            resources: ResourceMetrics,
+            failureDiagnostic: FailureDiagnostic?
+        ) {
+            self.id = id
+            self.schemaVersion = DiarizationBenchmarkReporter.schemaVersion
+            self.finishedAt = finishedAt
+            self.outcome = outcome
+            self.profile = profile.rawValue
+            self.audioDurationSeconds = max(0, audioDurationSeconds)
+            self.elapsedProcessingSeconds = max(0, elapsedProcessingSeconds)
+            self.expectedWindowCount = max(0, expectedWindowCount)
+            self.completedWindowCount = min(
+                max(0, completedWindowCount),
+                max(0, expectedWindowCount)
+            )
+            self.detectedSpeakerCount = max(0, detectedSpeakerCount)
+            self.resources = resources
+            self.failureDiagnostic = failureDiagnostic
+        }
+    }
+
+    static func persist(_ report: Report, in directory: URL? = nil) throws -> URL {
+        let destination = try directory ?? reportsDirectory()
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        let filename = "attempt-\(report.finishedAt.timeIntervalSince1970)-\(report.id.uuidString).json"
+        let url = destination.appendingPathComponent(filename)
+        try encoded(report).write(to: url, options: .atomic)
+        try trimReports(in: destination)
+        return url
+    }
+
+    static func encoded(_ report: Report) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(report)
+    }
+
+    static func reportsDirectory() throws -> URL {
+        let root = try FileManager.default.url(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+        return root
+            .appendingPathComponent("TranscriptionDiagnostics", isDirectory: true)
+            .appendingPathComponent("DiarizationBenchmarks", isDirectory: true)
+    }
+
+    static func trimReports(
+        in directory: URL,
+        maximumCount: Int = maximumStoredReports
+    ) throws {
+        let urls = try FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        )
+        let sorted = urls.sorted {
+            let lhs = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            let rhs = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            return lhs > rhs
+        }
+        for url in sorted.dropFirst(max(0, maximumCount)) {
+            try FileManager.default.removeItem(at: url)
+        }
+    }
+}
+
+@MainActor
+final class DiarizationBenchmarkCollector {
+    private let resources = ResourceMonitor()
+    private let initialBatteryLevel: Double?
+    private var peakResidentMemoryBytes: Int64 = 0
+    private var peakCPUPercent = 0.0
+    private var highestThermalState: DiarizationBenchmarkReporter.ThermalState = .nominal
+
+    init() {
+        resources.refresh()
+        initialBatteryLevel = Self.normalizedBatteryLevel(resources.batteryLevel)
+        sample()
+    }
+
+    func sample() {
+        resources.refresh()
+        peakResidentMemoryBytes = max(peakResidentMemoryBytes, resources.processResidentMemoryBytes)
+        peakCPUPercent = max(peakCPUPercent, resources.processCPUPercent)
+        highestThermalState = max(highestThermalState, Self.thermalState(from: resources.thermalState))
+    }
+
+    func metrics() -> DiarizationBenchmarkReporter.ResourceMetrics {
+        sample()
+        return .init(
+            peakResidentMemoryBytes: peakResidentMemoryBytes,
+            peakCPUPercent: peakCPUPercent,
+            highestThermalState: highestThermalState,
+            initialBatteryLevel: initialBatteryLevel,
+            finalBatteryLevel: Self.normalizedBatteryLevel(resources.batteryLevel)
+        )
+    }
+
+    private static func normalizedBatteryLevel(_ value: Float) -> Double? {
+        value >= 0 ? Double(value) : nil
+    }
+
+    private static func thermalState(
+        from state: ProcessInfo.ThermalState
+    ) -> DiarizationBenchmarkReporter.ThermalState {
+        switch state {
+        case .nominal: .nominal
+        case .fair: .fair
+        case .serious: .serious
+        case .critical: .critical
+        @unknown default: .fair
+        }
+    }
+}
