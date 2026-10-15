@@ -15,6 +15,24 @@ Antes de beta, o `RecorderLab` deve executar sessões de 5 minutos a 8 horas,
 com rota Bluetooth, tela bloqueada, interrupções, pouco espaço e recuperação
 após encerramento inesperado. Esse é um gate de confiabilidade, não uma tarefa
 de interface.
+
+## Gate B / Diarização local
+
+Cada tentativa de diarização grava um relatório JSON local em
+`Application Support/TranscriptionDiagnostics/DiarizationBenchmarks`. Ele não
+inclui áudio, transcrição, títulos, caminhos, nomes ou embeddings. Registra
+somente duração, janelas previstas e concluídas, tempo de processamento, pico
+de memória/CPU, bateria, estado térmico, uma falha categorizada e a contagem
+de falantes detectada. Quando a reunião foi configurada com uma quantidade
+esperada de falantes, o relatório também registra essa referência e a diferença
+da contagem; isso não é DER e não substitui uma avaliação com áudio rotulado.
+
+O Gate B deve executar os cenários físicos de 5, 30, 60 e 120 minutos. Cada
+cenário registra o perfil escolhido, número esperado de falantes quando houver,
+resultado de contagem, continuidade de identidade entre janelas, térmica e
+ausência de encerramento pelo sistema. DER, sobreposição e splits/merges só
+podem ser aprovados contra um conjunto de referência rotulado e separado das
+reuniões pessoais do usuário.
 ## Capture Gate / RecorderLab
 
 Em um build de diagnóstico, iniciar o app com o argumento de lançamento

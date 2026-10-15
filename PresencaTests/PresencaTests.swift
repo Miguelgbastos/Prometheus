@@ -93,6 +93,7 @@ struct PresencaTests {
             elapsedProcessingSeconds: 300,
             expectedWindowCount: 2,
             completedWindowCount: 2,
+            expectedSpeakerCount: 4,
             detectedSpeakerCount: 4,
             resources: .init(
                 peakResidentMemoryBytes: 123_456,
@@ -111,6 +112,7 @@ struct PresencaTests {
         #expect(!json.contains("participante"))
         #expect(report.coverage == 1)
         #expect(report.realTimeFactor == 0.25)
+        #expect(report.speakerCountDifference == 0)
 
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("PrometheusDiarizationBenchmark-\(UUID().uuidString)", isDirectory: true)

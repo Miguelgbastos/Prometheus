@@ -890,6 +890,7 @@ final class ProcessingCoordinator {
             elapsedProcessingSeconds: Date.now.timeIntervalSince(startedAt),
             expectedWindowCount: expectedWindowCount,
             completedWindowCount: completedWindowCount,
+            expectedSpeakerCount: recording.expectedSpeakerCount,
             detectedSpeakerCount: detectedSpeakerCount,
             resources: collector.metrics(),
             failureDiagnostic: failureDiagnostic

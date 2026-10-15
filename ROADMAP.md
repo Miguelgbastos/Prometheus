@@ -136,6 +136,11 @@ janelas, contagem de falantes, tempo de processamento, pico de memória e CPU,
 estado térmico e categoria estável de falha. Os cenários de 5, 30, 60 e 120
 minutos continuam necessários para a decisão de produto do Gate B.
 
+Quando uma reunião tiver uma quantidade esperada de falantes, o mesmo relatório
+também compara essa referência com a contagem detectada. Essa leitura é um
+indicador de clustering, não uma métrica de DER; DER e overlap só serão aceitos
+com um conjunto de referência rotulado, separado de reuniões privadas.
+
 ## Deliberadamente fora desta entrega
 
 - Inferência de fala/diarização/LLM.

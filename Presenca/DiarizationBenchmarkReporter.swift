@@ -66,6 +66,7 @@ nonisolated enum DiarizationBenchmarkReporter {
         let elapsedProcessingSeconds: TimeInterval
         let expectedWindowCount: Int
         let completedWindowCount: Int
+        let expectedSpeakerCount: Int?
         let detectedSpeakerCount: Int
         let resources: ResourceMetrics
         let failureDiagnostic: FailureDiagnostic?
@@ -80,6 +81,13 @@ nonisolated enum DiarizationBenchmarkReporter {
             return elapsedProcessingSeconds / audioDurationSeconds
         }
 
+        /// Disponível apenas quando a reunião foi configurada com uma
+        /// quantidade esperada. Não é uma medida de DER: ela não examina nem
+        /// armazena o conteúdo do áudio.
+        var speakerCountDifference: Int? {
+            expectedSpeakerCount.map { detectedSpeakerCount - $0 }
+        }
+
         init(
             id: UUID = UUID(),
             finishedAt: Date = .now,
@@ -89,6 +97,7 @@ nonisolated enum DiarizationBenchmarkReporter {
             elapsedProcessingSeconds: TimeInterval,
             expectedWindowCount: Int,
             completedWindowCount: Int,
+            expectedSpeakerCount: Int?,
             detectedSpeakerCount: Int,
             resources: ResourceMetrics,
             failureDiagnostic: FailureDiagnostic?
@@ -105,6 +114,7 @@ nonisolated enum DiarizationBenchmarkReporter {
                 max(0, completedWindowCount),
                 max(0, expectedWindowCount)
             )
+            self.expectedSpeakerCount = expectedSpeakerCount.map { max(1, $0) }
             self.detectedSpeakerCount = max(0, detectedSpeakerCount)
             self.resources = resources
             self.failureDiagnostic = failureDiagnostic
