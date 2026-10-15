@@ -209,6 +209,27 @@ nonisolated enum DiarizationBenchmarkReporter {
         }
     }
 
+    /// Leitura local consolidada dos relatórios de diagnóstico. Ela só indica
+    /// que há evidência técnica suficiente para uma revisão humana; nunca
+    /// aprova o Gate B e não mede DER, sobreposição ou splits/merges.
+    struct ScenarioEvidence: Sendable, Equatable, Identifiable {
+        enum State: String, Sendable, Equatable {
+            case notRun
+            case incomplete
+            case readyForTechnicalReview
+        }
+
+        let scenario: Scenario
+        let state: State
+        let attemptCount: Int
+        let completedAttemptCount: Int
+        let latestFinishedAt: Date?
+        let highestThermalState: ThermalState?
+        let bestBoundaryContinuityCoverage: Double?
+
+        var id: Scenario { scenario }
+    }
+
     static func persist(_ report: Report, in directory: URL? = nil) throws -> URL {
         let destination = try directory ?? reportsDirectory()
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
@@ -224,6 +245,65 @@ nonisolated enum DiarizationBenchmarkReporter {
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try encoder.encode(report)
+    }
+
+    /// Lê somente relatórios do esquema atual. Arquivos corrompidos ou de um
+    /// esquema anterior são ignorados para que o diagnóstico nunca afete a
+    /// gravação ou o processamento da reunião.
+    static func loadReports(in directory: URL? = nil) throws -> [Report] {
+        let source = try directory ?? reportsDirectory()
+        guard FileManager.default.fileExists(atPath: source.path) else { return [] }
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let urls = try FileManager.default.contentsOfDirectory(
+            at: source,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        )
+        return urls.compactMap { url in
+            guard url.pathExtension == "json",
+                  let data = try? Data(contentsOf: url),
+                  let report = try? decoder.decode(Report.self, from: data),
+                  report.schemaVersion == schemaVersion else {
+                return nil
+            }
+            return report
+        }
+        .sorted { $0.finishedAt > $1.finishedAt }
+    }
+
+    /// Um cenário fica pronto para revisão técnica quando houve ao menos uma
+    /// execução completa, com todas as janelas concluídas e sem térmica
+    /// crítica. A qualidade da diarização continua exigindo referência
+    /// rotulada e avaliação humana separadas.
+    static func evaluateScenarioEvidence(
+        reports: [Report]
+    ) -> [ScenarioEvidence] {
+        Scenario.allCases.map { scenario in
+            let attempts = reports
+                .filter { $0.scenario == scenario }
+                .sorted { $0.finishedAt > $1.finishedAt }
+            let completed = attempts.filter {
+                $0.outcome == .completed
+                    && $0.scenarioDurationStatus == .completedDuration
+                    && $0.coverage == 1
+                    && $0.resources.highestThermalState != .critical
+            }
+            return ScenarioEvidence(
+                scenario: scenario,
+                state: completed.isEmpty
+                    ? (attempts.isEmpty ? .notRun : .incomplete)
+                    : .readyForTechnicalReview,
+                attemptCount: attempts.count,
+                completedAttemptCount: completed.count,
+                latestFinishedAt: attempts.first?.finishedAt,
+                highestThermalState: attempts.map(\.resources.highestThermalState).max(),
+                bestBoundaryContinuityCoverage: attempts.compactMap {
+                    $0.continuity.boundaryContinuityCoverage
+                }.max()
+            )
+        }
     }
 
     static func reportsDirectory() throws -> URL {

@@ -151,6 +151,12 @@ argumento de lançamento do build de diagnóstico. O diagnóstico registra se a
 duração planejada foi atingida dentro de uma tolerância de 10% (limitada a dois
 minutos), mas essa marca sozinha não certifica o Gate B.
 
+Os relatórios atuais também podem ser lidos e consolidados localmente por
+cenário. A consolidação apenas aponta quando existe uma tentativa tecnicamente
+completa para revisão (duração planejada, todas as janelas concluídas e sem
+térmica crítica); ela não aprova o Gate B nem substitui DER, sobreposição,
+splits/merges ou a avaliação humana sobre uma base rotulada.
+
 ### Evidência física coletada
 
 - 15 de outubro de 2026 — caso de 6min18s concluído no iPhone: 7 trechos de

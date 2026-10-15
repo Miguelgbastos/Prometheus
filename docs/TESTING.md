@@ -44,6 +44,12 @@ duração atingiu o mínimo com tolerância de 10% (até dois minutos). Essa mar
 não aprova o Gate B por si só: o relatório ainda precisa mostrar conclusão,
 recursos adequados e continuidade, e os critérios de qualidade exigem uma base
 rotulada independente.
+
+O avaliador local de evidências classifica cada cenário como não executado,
+incompleto ou pronto para revisão técnica. O último estado requer uma tentativa
+concluída com a duração prevista, cobertura total de janelas e sem estado
+térmico crítico. Não é uma aprovação automática do Gate B nem uma medição de
+qualidade da diarização.
 ## Capture Gate / RecorderLab
 
 Em um build de diagnóstico, iniciar o app com o argumento de lançamento

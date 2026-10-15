@@ -185,6 +185,70 @@ struct PresencaTests {
         ]) == nil)
     }
 
+    @Test func diarizationBenchmarkLoadsOnlyCurrentReportsAndEvaluatesTechnicalEvidence() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PrometheusDiarizationEvidence-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let resources = DiarizationBenchmarkReporter.ResourceMetrics(
+            peakResidentMemoryBytes: 100,
+            peakCPUPercent: 10,
+            highestThermalState: .nominal,
+            initialBatteryLevel: nil,
+            finalBatteryLevel: nil
+        )
+        let completed = DiarizationBenchmarkReporter.Report(
+            finishedAt: Date(timeIntervalSince1970: 2_000),
+            outcome: .completed,
+            profile: .balanced,
+            scenario: .fiveMinutes,
+            audioDurationSeconds: 300,
+            elapsedProcessingSeconds: 40,
+            expectedWindowCount: 1,
+            completedWindowCount: 1,
+            expectedSpeakerCount: nil,
+            detectedSpeakerCount: 2,
+            continuity: .init(
+                speakerProfileCount: 2,
+                adjacentWindowBoundaryCount: 0,
+                boundariesWithSharedSpeakerCount: 0
+            ),
+            resources: resources,
+            failureDiagnostic: nil
+        )
+        let incomplete = DiarizationBenchmarkReporter.Report(
+            finishedAt: Date(timeIntervalSince1970: 1_000),
+            outcome: .failed,
+            profile: .balanced,
+            scenario: .thirtyMinutes,
+            audioDurationSeconds: 600,
+            elapsedProcessingSeconds: 40,
+            expectedWindowCount: 1,
+            completedWindowCount: 0,
+            expectedSpeakerCount: nil,
+            detectedSpeakerCount: 0,
+            continuity: .init(
+                speakerProfileCount: 0,
+                adjacentWindowBoundaryCount: 0,
+                boundariesWithSharedSpeakerCount: 0
+            ),
+            resources: resources,
+            failureDiagnostic: .unavailable
+        )
+        _ = try DiarizationBenchmarkReporter.persist(completed, in: directory)
+        _ = try DiarizationBenchmarkReporter.persist(incomplete, in: directory)
+        try Data("not a report".utf8).write(to: directory.appendingPathComponent("corrupted.json"))
+
+        let loaded = try DiarizationBenchmarkReporter.loadReports(in: directory)
+        #expect(loaded == [completed, incomplete])
+
+        let evidence = DiarizationBenchmarkReporter.evaluateScenarioEvidence(reports: loaded)
+        #expect(evidence.first { $0.scenario == .fiveMinutes }?.state == .readyForTechnicalReview)
+        #expect(evidence.first { $0.scenario == .fiveMinutes }?.completedAttemptCount == 1)
+        #expect(evidence.first { $0.scenario == .thirtyMinutes }?.state == .incomplete)
+        #expect(evidence.first { $0.scenario == .sixtyMinutes }?.state == .notRun)
+    }
+
     @Test func macFallbackStartsThirtyMinutesLater() {
         let reference = Date(timeIntervalSince1970: 1_000)
         #expect(RecordingPolicy.fallbackDate(from: reference) == reference.addingTimeInterval(30 * 60))
