@@ -135,6 +135,7 @@ struct PresencaTests {
             finishedAt: Date(timeIntervalSince1970: 2_000),
             outcome: .completed,
             profile: .quality,
+            diarizationProvider: .init(name: "Provider de teste", version: "1"),
             scenario: .thirtyMinutes,
             audioDurationSeconds: 1_200,
             elapsedProcessingSeconds: 300,
@@ -162,6 +163,7 @@ struct PresencaTests {
         #expect(!json.contains("reunião confidencial"))
         #expect(!json.contains("/var/mobile/Containers"))
         #expect(!json.contains("participante"))
+        #expect(json.contains("Provider de teste"))
         #expect(report.coverage == 1)
         #expect(report.realTimeFactor == 0.25)
         #expect(report.speakerCountDifference == 0)

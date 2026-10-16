@@ -118,6 +118,13 @@ nonisolated enum DiarizationSpeakerIdentity {
 /// Processa janelas de dez minutos e liga os clusters por similaridade de
 /// embeddings. Cada janela concluída é persistível e o áudio nunca sai do app.
 actor FluidAudioDiarizationProvider: DiarizationProvider {
+    nonisolated var descriptor: DiarizationProviderDescriptor {
+        .init(
+            name: "FluidAudio",
+            version: "0.14.7 • offline pyannote/WeSpeaker/VBx"
+        )
+    }
+
     func diarize(audio: AudioAssetDescriptor) async throws -> DiarizationDraft {
         try await diarize(
             audio: audio,

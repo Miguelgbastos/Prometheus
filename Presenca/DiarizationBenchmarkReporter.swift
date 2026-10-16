@@ -139,6 +139,7 @@ nonisolated enum DiarizationBenchmarkReporter {
         let finishedAt: Date
         let outcome: Outcome
         let profile: String
+        let diarizationProvider: DiarizationProviderDescriptor?
         let scenario: Scenario?
         let scenarioDurationStatus: ScenarioDurationStatus?
         let audioDurationSeconds: TimeInterval
@@ -173,6 +174,7 @@ nonisolated enum DiarizationBenchmarkReporter {
             finishedAt: Date = .now,
             outcome: Outcome,
             profile: ProcessingProfile,
+            diarizationProvider: DiarizationProviderDescriptor? = nil,
             scenario: Scenario?,
             audioDurationSeconds: TimeInterval,
             elapsedProcessingSeconds: TimeInterval,
@@ -195,6 +197,7 @@ nonisolated enum DiarizationBenchmarkReporter {
             self.finishedAt = finishedAt
             self.outcome = outcome
             self.profile = profile.rawValue
+            self.diarizationProvider = diarizationProvider
             self.scenario = scenario
             self.audioDurationSeconds = sanitizedAudioDuration
             self.scenarioDurationStatus = durationStatus

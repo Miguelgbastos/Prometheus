@@ -630,6 +630,7 @@ final class ProcessingCoordinator {
                         benchmark?.sample()
                     }
                 }
+                let diarizationProvider = FluidAudioDiarizationProvider()
                 defer {
                     resourceSampler.cancel()
                     if activeDiarizationBenchmark === benchmark {
@@ -637,7 +638,7 @@ final class ProcessingCoordinator {
                     }
                 }
                 do {
-                    diarization = try await FluidAudioDiarizationProvider().diarize(
+                    diarization = try await diarizationProvider.diarize(
                         audio: AudioAssetDescriptor(
                             url: recording.originalAudioURL,
                             duration: recording.duration,
@@ -660,6 +661,7 @@ final class ProcessingCoordinator {
                         job: job,
                         profile: profile,
                         diarization: diarization,
+                        provider: diarizationProvider.descriptor,
                         collector: benchmark,
                         startedAt: diarizationStartedAt,
                         failureDiagnostic: nil
@@ -671,6 +673,7 @@ final class ProcessingCoordinator {
                         job: job,
                         profile: profile,
                         diarization: nil,
+                        provider: diarizationProvider.descriptor,
                         collector: benchmark,
                         startedAt: diarizationStartedAt,
                         failureDiagnostic: nil
@@ -683,6 +686,7 @@ final class ProcessingCoordinator {
                         job: job,
                         profile: profile,
                         diarization: nil,
+                        provider: diarizationProvider.descriptor,
                         collector: benchmark,
                         startedAt: diarizationStartedAt,
                         failureDiagnostic: .classify(error)
@@ -880,6 +884,7 @@ final class ProcessingCoordinator {
         job: ProcessingJob,
         profile: ProcessingProfile,
         diarization: DiarizationDraft?,
+        provider: DiarizationProviderDescriptor,
         collector: DiarizationBenchmarkCollector,
         startedAt: Date,
         failureDiagnostic: DiarizationBenchmarkReporter.FailureDiagnostic?
@@ -895,6 +900,7 @@ final class ProcessingCoordinator {
         let report = DiarizationBenchmarkReporter.Report(
             outcome: outcome,
             profile: profile,
+            diarizationProvider: provider,
             scenario: DiarizationBenchmarkReporter.Scenario.fromLaunchArguments(),
             audioDurationSeconds: recording.duration,
             elapsedProcessingSeconds: Date.now.timeIntervalSince(startedAt),

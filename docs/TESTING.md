@@ -23,7 +23,9 @@ Cada tentativa de diarização grava um relatório JSON local em
 inclui áudio, transcrição, títulos, caminhos, nomes ou embeddings. Registra
 somente duração, janelas previstas e concluídas, tempo de processamento, pico
 de memória/CPU, bateria, estado térmico, uma falha categorizada e a contagem
-de falantes detectada. Quando a reunião foi configurada com uma quantidade
+de falantes detectada. Cada tentativa também registra o nome e a versão do
+provider local de diarização, para que resultados de implementações distintas
+nunca sejam comparados como se viessem do mesmo motor. Quando a reunião foi configurada com uma quantidade
 esperada de falantes, o relatório também registra essa referência e a diferença
 da contagem; isso não é DER e não substitui uma avaliação com áudio rotulado.
 Para execuções com mais de uma janela, ele também inclui apenas contagens

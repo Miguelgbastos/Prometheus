@@ -6,7 +6,15 @@ protocol TranscriptionProvider: Sendable {
     func transcribe(audio: AudioAssetDescriptor, locale: Locale?) async throws -> TranscriptDraft
 }
 
+/// Identifica a implementação usada em métricas técnicas, sem carregar dados
+/// da reunião. Mantém os relatórios comparáveis quando o provider evoluir.
+nonisolated struct DiarizationProviderDescriptor: Sendable, Equatable, Codable {
+    let name: String
+    let version: String
+}
+
 protocol DiarizationProvider: Sendable {
+    var descriptor: DiarizationProviderDescriptor { get }
     func diarize(audio: AudioAssetDescriptor) async throws -> DiarizationDraft
 }
 
