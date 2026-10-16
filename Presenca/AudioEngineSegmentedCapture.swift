@@ -26,7 +26,7 @@ final class AudioEngineSegmentedCapture {
 
     /// Cria um diretório de sessão antes de o motor iniciar. O tap permanece
     /// instalado durante rollovers; somente o arquivo em escrita é trocado.
-    func start(sessionID: UUID) throws -> URL {
+    func start(sessionID: UUID, directory: URL) throws {
         guard writer == nil else { throw RecordingError.couldNotStart }
 
         let input = engine.inputNode
@@ -35,7 +35,6 @@ final class AudioEngineSegmentedCapture {
             throw RecordingError.couldNotStart
         }
 
-        let directory = try RecordingFileManager.makeSessionDirectory(sessionID: sessionID)
         let writer = SegmentWriter(
             directory: directory,
             format: format,
@@ -71,7 +70,6 @@ final class AudioEngineSegmentedCapture {
         engine.prepare()
         do {
             try engine.start()
-            return directory
         } catch {
             input.removeTap(onBus: 0)
             tapInstalled = false
@@ -85,6 +83,10 @@ final class AudioEngineSegmentedCapture {
     func pause() {
         guard engine.isRunning else { return }
         engine.pause()
+    }
+
+    var elapsed: TimeInterval {
+        writer?.capturedDuration ?? 0
     }
 
     func resume() throws {

@@ -113,10 +113,12 @@ struct RecordView: View {
     private var defaultTitle: String { "Reunião de \(Date.now.formatted(date: .abbreviated, time: .shortened))" }
 
     private func stopAndSave() {
-        guard let draft = engine.stop() else { return }
-        pendingDraft = draft
-        title = defaultTitle
-        saveDraft()
+        Task {
+            guard let draft = await engine.stop() else { return }
+            pendingDraft = draft
+            title = defaultTitle
+            saveDraft()
+        }
     }
     private func saveDraft() {
         guard let pendingDraft else { return }

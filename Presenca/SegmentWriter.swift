@@ -18,6 +18,13 @@ nonisolated final class SegmentWriter: @unchecked Sendable {
     private var finalizedSegments: [AudioSegment] = []
     private var interruptions: [AudioInterruption] = []
 
+    var capturedDuration: TimeInterval {
+        lock.lock()
+        defer { lock.unlock() }
+        guard format.sampleRate > 0 else { return 0 }
+        return Double(totalSampleCount) / format.sampleRate
+    }
+
     init(directory: URL, format: AVAudioFormat, configuration: RecordingConfiguration = .default, sessionID: UUID) {
         self.directory = directory
         self.format = format

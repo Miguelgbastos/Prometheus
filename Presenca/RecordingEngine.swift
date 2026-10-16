@@ -13,6 +13,19 @@ enum PlaybackTimeline {
     }
 }
 
+/// O novo core só é ativado explicitamente em builds de diagnóstico até a
+/// validação física provar que o tap recebe áudio real neste aparelho.
+nonisolated enum CaptureBackend: Equatable, Sendable {
+    case m4aRecorder
+    case audioEngineSegments
+
+    static func fromLaunchArguments(
+        _ arguments: [String] = ProcessInfo.processInfo.arguments
+    ) -> CaptureBackend {
+        arguments.contains("-audioEngineCapture") ? .audioEngineSegments : .m4aRecorder
+    }
+}
+
 @MainActor
 @Observable
 final class RecordingEngine: NSObject {
@@ -30,6 +43,7 @@ final class RecordingEngine: NSObject {
     private(set) var inputLevel: Float = 0
     private(set) var recoverableDraft: RecordingDraft?
     private var recorder: AVAudioRecorder?
+    private var segmentedCapture: AudioEngineSegmentedCapture?
     private var recordingURL: URL?
     private var recordingStartedAt: Date?
     private var recordingSessionID: UUID?
@@ -45,12 +59,15 @@ final class RecordingEngine: NSObject {
     private let liveActivity = RecordingLiveActivityController()
     private let captureBenchmark = CaptureBenchmarkRecorder()
     private let benchmarkResources = ResourceMonitor()
+    private let captureBackend: CaptureBackend
+    private let captureConfiguration: RecordingConfiguration
 
     init(configuration: RecordingConfiguration = .default) {
         // A configuração segmentada permanece no domínio para uma futura
         // captura longa. No aparelho atual, AVAudioRecorder é o caminho
         // principal porque o tap de AVAudioEngine produz amostras zeradas.
-        _ = configuration
+        self.captureBackend = CaptureBackend.fromLaunchArguments()
+        self.captureConfiguration = configuration
         super.init()
         RecordingLiveActivityActions.installStopRecordingHandler { [weak self] in
             self?.requestStopFromLiveActivity()
@@ -90,33 +107,36 @@ final class RecordingEngine: NSObject {
                 throw RecordingError.insufficientStorage(requiredBytes: RecordingStoragePolicy.minimumAvailableBytes)
             }
             try audioSession.activateForRecording()
-            let url = try RecordingFileManager.makeImmutableAudioURL()
             let startedAt = Date.now
             let sessionID = UUID()
+            let url: URL
             // Uma tarefa pendente jamais deve ganhar prioridade sobre a nova
             // captura. O diário será criado em seguida, antes do gravador
             // começar a aceitar amostras.
             TranscriptionBackgroundTaskManager.shared.suspendAutomaticProcessingForActiveCapture()
-            try RecordingRecoveryManager.saveJournal(
-                for: url,
-                createdAt: startedAt,
-                sessionID: sessionID,
-                phase: .recording,
-                elapsed: 0,
-                lifecycleEvent: "recordingStarted"
-            )
-            let settings: [String: Any] = [
-                AVFormatIDKey: kAudioFormatMPEG4AAC,
-                AVSampleRateKey: 44_100,
-                AVNumberOfChannelsKey: 1,
-                AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
-                AVEncoderBitRateKey: 64_000
-            ]
-            let recorder = try AVAudioRecorder(url: url, settings: settings)
-            recorder.delegate = self
-            recorder.isMeteringEnabled = true
-            guard recorder.record() else { throw RecordingError.couldNotStart }
-            self.recorder = recorder
+            switch captureBackend {
+            case .m4aRecorder:
+                url = try RecordingFileManager.makeImmutableAudioURL()
+                try RecordingRecoveryManager.saveJournal(for: url, createdAt: startedAt, sessionID: sessionID, phase: .recording, elapsed: 0, lifecycleEvent: "recordingStarted")
+                let settings: [String: Any] = [
+                    AVFormatIDKey: kAudioFormatMPEG4AAC,
+                    AVSampleRateKey: 44_100,
+                    AVNumberOfChannelsKey: 1,
+                    AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
+                    AVEncoderBitRateKey: 64_000
+                ]
+                let recorder = try AVAudioRecorder(url: url, settings: settings)
+                recorder.delegate = self
+                recorder.isMeteringEnabled = true
+                guard recorder.record() else { throw RecordingError.couldNotStart }
+                self.recorder = recorder
+            case .audioEngineSegments:
+                url = try RecordingFileManager.makeSessionDirectory(sessionID: sessionID)
+                try RecordingRecoveryManager.saveJournal(for: url, createdAt: startedAt, sessionID: sessionID, phase: .recording, elapsed: 0, lifecycleEvent: "audioEngineCaptureStarted")
+                let capture = AudioEngineSegmentedCapture(configuration: captureConfiguration)
+                try capture.start(sessionID: sessionID, directory: url)
+                segmentedCapture = capture
+            }
             recordingURL = url
             recordingStartedAt = startedAt
             recordingSessionID = sessionID
@@ -145,54 +165,75 @@ final class RecordingEngine: NSObject {
     }
 
     func pause(reason: String = "Pausada manualmente") {
-        guard case .recording = state, let recorder else { return }
-        recorder.pause()
+        guard case .recording = state else { return }
+        recorder?.pause()
+        segmentedCapture?.pause()
+        let captureElapsed = currentCaptureElapsed
         state = .paused
         inputLevel = 0
         timer?.invalidate()
         captureBenchmark.recordInterruption(reason, route: .current())
         captureBenchmark.record(
-            recordedDuration: recorder.currentTime,
+            recordedDuration: captureElapsed,
             resources: benchmarkResources,
             route: .current(),
             force: true
         )
         RecordingRecoveryManager.checkpoint(
             phase: .paused,
-            elapsed: recorder.currentTime,
+            elapsed: captureElapsed,
             lifecycleEvent: reason
         )
-        liveActivity.pause(elapsed: recorder.currentTime)
+        liveActivity.pause(elapsed: captureElapsed)
     }
 
     func resume() {
-        guard (state == .paused || state == .interrupted), let recorder else { return }
+        guard state == .paused || state == .interrupted else { return }
         do {
             try audioSession.activateForRecording()
         } catch {
             fail(error.localizedDescription)
             return
         }
-        guard recorder.record() else { fail(RecordingError.couldNotStart.localizedDescription); return }
+        do {
+            if let recorder, !recorder.record() { throw RecordingError.couldNotStart }
+            try segmentedCapture?.resume()
+        } catch {
+            fail(error.localizedDescription)
+            return
+        }
         state = .recording
         statusNotice = nil
         RecordingRecoveryManager.checkpoint(
             phase: .recording,
-            elapsed: recorder.currentTime,
+            elapsed: currentCaptureElapsed,
             lifecycleEvent: "recordingResumed"
         )
         captureBenchmark.recordInterruption("Retomada da gravação", route: .current())
         startTimer()
-        liveActivity.updateRecording(elapsed: recorder.currentTime)
+        liveActivity.updateRecording(elapsed: currentCaptureElapsed)
     }
 
-    func stop() -> RecordingDraft? {
-        guard !isStopping, let recorder, let url = recordingURL else { return nil }
+    func stop() async -> RecordingDraft? {
+        guard !isStopping, let url = recordingURL else { return nil }
         isStopping = true
         defer { isStopping = false }
-        let inMemoryDuration = recorder.currentTime
-        recorder.stop()
-        let duration = RecordingFileManager.duration(of: url) ?? inMemoryDuration
+        let duration: TimeInterval
+        if let recorder {
+            let inMemoryDuration = recorder.currentTime
+            recorder.stop()
+            duration = RecordingFileManager.duration(of: url) ?? inMemoryDuration
+        } else if let segmentedCapture {
+            do {
+                let completed = try await segmentedCapture.stop()
+                duration = completed.timeline.duration
+            } catch {
+                fail(error.localizedDescription)
+                return nil
+            }
+        } else {
+            return nil
+        }
         do {
             try captureBenchmark.finish(
                 recordingURL: url,
@@ -206,13 +247,15 @@ final class RecordingEngine: NSObject {
         }
         timer?.invalidate()
         self.recorder = nil
+        segmentedCapture = nil
         recordingURL = nil
         let startedAt = recordingStartedAt ?? .now
         recordingStartedAt = nil
         let sessionID = recordingSessionID ?? UUID()
         recordingSessionID = nil
         state = .idle
-        let draft = RecordingDraft(url: url, duration: duration, createdAt: startedAt, sessionID: sessionID)
+        let timeline = (try? RecordingRecoveryManager.recoverSession(at: url, sessionID: sessionID).timeline)
+        let draft = RecordingDraft(url: url, duration: duration, createdAt: startedAt, timeline: timeline, sessionID: sessionID)
         elapsed = 0
         inputLevel = 0
         audioSession.deactivateAfterRecording()
@@ -283,10 +326,10 @@ final class RecordingEngine: NSObject {
     }
 
     private func updateElapsed() {
-        guard let recorder else { return }
-        recorder.updateMeters()
-        elapsed = recorder.currentTime
-        inputLevel = Self.normalizedLevel(fromDecibels: recorder.averagePower(forChannel: 0))
+        guard recorder != nil || segmentedCapture != nil else { return }
+        recorder?.updateMeters()
+        elapsed = currentCaptureElapsed
+        inputLevel = recorder.map { Self.normalizedLevel(fromDecibels: $0.averagePower(forChannel: 0)) } ?? 0
         if elapsed - lastJournalCheckpointElapsed >= 15 {
             lastJournalCheckpointElapsed = elapsed
             RecordingRecoveryManager.checkpoint(
@@ -300,6 +343,10 @@ final class RecordingEngine: NSObject {
             resources: benchmarkResources,
             route: .current()
         )
+    }
+
+    private var currentCaptureElapsed: TimeInterval {
+        recorder?.currentTime ?? segmentedCapture?.elapsed ?? elapsed
     }
 
     private func fail(_ message: String) {

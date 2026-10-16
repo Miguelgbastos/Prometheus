@@ -13,6 +13,13 @@ import Testing
 
 struct PresencaTests {
 
+    @Test func audioEngineCaptureRequiresAnExplicitDiagnosticArgument() {
+        #expect(CaptureBackend.fromLaunchArguments(["Prometheus"]) == .m4aRecorder)
+        #expect(CaptureBackend.fromLaunchArguments([
+            "Prometheus", "-audioEngineCapture"
+        ]) == .audioEngineSegments)
+    }
+
     @Test func captureManifestCheckpointKeepsTheFinalTimeline() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("PrometheusManifestCheckpoint-\(UUID().uuidString)", isDirectory: true)
