@@ -165,6 +165,14 @@ splits/merges ou a avaliação humana sobre uma base rotulada.
   detectado. A quantidade esperada estava em modo automático, portanto este
   caso não avalia o desvio da contagem. O M4A original permaneceu local,
   separado dos relatórios técnicos.
+- 16 de outubro de 2026 — sessão operacional de 30min30s concluída no iPhone:
+  31/31 trechos de transcrição local em 54,67s e 4/4 janelas de diarização em
+  16,00s; térmica nominal, bateria estável, pico de memória residente de
+  754,7 MB e três vozes globais detectadas. A sessão não foi etiquetada como
+  cenário controlado nem teve referência rotulada de participantes; portanto
+  ela comprova cobertura e recursos, mas não aprova contagem, DER, sobreposição
+  ou Gate B. O áudio original permaneceu local e não foi copiado para o
+  diagnóstico.
 
 ## Deliberadamente fora desta entrega
 
