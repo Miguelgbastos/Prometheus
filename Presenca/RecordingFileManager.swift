@@ -56,11 +56,17 @@ enum RecordingFileManager {
     }
 
     static func makeSessionDirectory(sessionID: UUID = UUID()) throws -> URL {
-        let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-            .appendingPathComponent("CapturedSessions", isDirectory: true)
-        let directory = root.appendingPathComponent(sessionID.uuidString, isDirectory: true)
+        let directory = try reportsDirectory(for: sessionID)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory
+    }
+
+    /// Diretório estável de uma sessão segmentada. Não cria nem altera
+    /// arquivos; recovery e captura usam a mesma convenção de localização.
+    static func reportsDirectory(for sessionID: UUID) throws -> URL {
+        let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            .appendingPathComponent("CapturedSessions", isDirectory: true)
+        return root.appendingPathComponent(sessionID.uuidString, isDirectory: true)
     }
 
     nonisolated static func segmentURL(sequence: Int, in directory: URL) -> URL {

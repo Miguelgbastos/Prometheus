@@ -13,6 +13,39 @@ import Testing
 
 struct PresencaTests {
 
+    @Test func captureManifestCheckpointKeepsTheFinalTimeline() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PrometheusManifestCheckpoint-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let destination = directory.appendingPathComponent("manifest.json")
+        let sessionID = UUID()
+        let firstSegment = try AudioSegment(
+            sequence: 1,
+            fileName: "segment-00001.caf",
+            firstSample: 0,
+            lastSample: 9
+        )
+        let secondSegment = try AudioSegment(
+            sequence: 2,
+            fileName: "segment-00002.caf",
+            firstSample: 10,
+            lastSample: 19
+        )
+        let checkpoint = CaptureManifestCheckpoint(destination: destination)
+        await checkpoint.schedule(
+            CaptureManifest(sessionID: sessionID, sampleRate: 44_100, finalizedSegments: [firstSegment])
+        )
+        try await checkpoint.flush(
+            CaptureManifest(sessionID: sessionID, sampleRate: 44_100, finalizedSegments: [firstSegment, secondSegment])
+        )
+        await checkpoint.schedule(
+            CaptureManifest(sessionID: sessionID, sampleRate: 44_100, finalizedSegments: [firstSegment])
+        )
+
+        let saved = try AtomicManifestWriter.read(from: destination)
+        #expect(saved.finalizedSegments == [firstSegment, secondSegment])
+    }
+
     @Test func transcriptionBenchmarkPersistsOnlyTechnicalMetrics() throws {
         let report = TranscriptionBenchmarkReporter.Report(
             id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
