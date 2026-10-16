@@ -838,7 +838,7 @@ struct PresencaTests {
     @Test func globalSpeakerMatchingCannotReuseAProfileInOneWindow() {
         let first = UUID().uuidString
         let second = UUID().uuidString
-        let profiles = [
+        let profiles: [String: [Float]] = [
             first: [1.0, 0.0],
             second: [0.0, 1.0]
         ]
