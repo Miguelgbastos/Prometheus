@@ -405,9 +405,9 @@ final class ProcessingCoordinator {
                 segment.speakerID = assignment.speakerID
             }
 
-            let previousNames = recording.speakers
-                .sorted { $0.localLabel < $1.localLabel }
-                .map(\.displayName)
+            let previousNames = Dictionary(uniqueKeysWithValues: recording.speakers.map {
+                ($0.id, $0.displayName)
+            })
             let oldSpeakers = recording.speakers
             recording.speakers.removeAll()
             oldSpeakers.forEach { modelContext.delete($0) }
@@ -416,11 +416,8 @@ final class ProcessingCoordinator {
                 in: recording,
                 modelContext: modelContext
             )
-            for (index, speaker) in recording.speakers
-                .sorted(by: { $0.localLabel < $1.localLabel })
-                .enumerated()
-            where index < previousNames.count {
-                speaker.displayName = previousNames[index]
+            for speaker in recording.speakers {
+                speaker.displayName = previousNames[speaker.id] ?? ""
             }
 
             try modelContext.save()

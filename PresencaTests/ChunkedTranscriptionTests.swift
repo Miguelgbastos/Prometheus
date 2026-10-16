@@ -177,7 +177,7 @@ struct ChunkedTranscriptionTests {
         let legacy = try JSONDecoder().decode(DiarizationCheckpoint.self, from: legacyData)
 
         #expect(!legacy.isCompatible(audioDuration: 600, expectedSpeakerCount: nil))
-        #expect(DiarizationCheckpoint.currentVersion == 2)
+        #expect(DiarizationCheckpoint.currentVersion == 3)
     }
 
     @Test func diarizationProgressIsMonotonicAndThrottled() {

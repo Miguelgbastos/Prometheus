@@ -34,6 +34,17 @@ nonisolated enum DiarizationFallbackPolicy {
     }
 }
 
+/// Uma referência conhecida em gravações antigas é um piso para o clustering,
+/// nunca um teto. No fluxo normal o app deixa o motor detectar livremente.
+nonisolated enum DiarizationSpeakerConstraintPolicy {
+    static func minimum(from expectedSpeakerCount: Int?) -> Int? {
+        guard let expectedSpeakerCount, expectedSpeakerCount > 0 else {
+            return nil
+        }
+        return expectedSpeakerCount
+    }
+}
+
 nonisolated struct DiarizationWindowCheckpoint: Codable, Sendable, Equatable {
     let index: Int
     let segments: [DiarizationSegmentDraft]
@@ -43,7 +54,7 @@ nonisolated struct DiarizationCheckpoint: Codable, Sendable, Equatable {
     // A versão 1 podia registrar uma janela que falhou como se estivesse
     // concluída, usando uma lista vazia de turns. Invalidamos esse checkpoint
     // para que uma nova tentativa nunca pule uma janela incompleta.
-    static let currentVersion = 2
+    static let currentVersion = 3
 
     let version: Int
     let audioDuration: TimeInterval
@@ -161,8 +172,10 @@ actor FluidAudioDiarizationProvider: DiarizationProvider {
         }
 
         var config = OfflineDiarizerConfig()
-        if let expectedSpeakerCount, expectedSpeakerCount > 0 {
-            config.clustering.maxSpeakers = expectedSpeakerCount
+        if let minimum = DiarizationSpeakerConstraintPolicy.minimum(
+            from: expectedSpeakerCount
+        ) {
+            config = config.withSpeakers(min: minimum)
         }
 
         let manager = OfflineDiarizerManager(config: config)
@@ -225,16 +238,19 @@ actor FluidAudioDiarizationProvider: DiarizationProvider {
                     }
                 }
             var mapping: [String: UUID] = [:]
+            var claimedGlobalProfiles = Set<String>()
             for localSpeaker in localSpeakers {
                 let embedding = result.speakerDatabase?[localSpeaker] ?? []
                 let matched = Self.bestMatch(
                     for: embedding,
-                    profiles: state.speakerProfiles
+                    profiles: state.speakerProfiles,
+                    excluding: claimedGlobalProfiles
                 )
                 let globalID: UUID
                 if let matched, matched.similarity >= 0.68,
                    let id = UUID(uuidString: matched.id) {
                     globalID = id
+                    claimedGlobalProfiles.insert(matched.id)
                     state.speakerProfiles[matched.id] = Self.average(
                         state.speakerProfiles[matched.id] ?? [],
                         embedding
@@ -289,13 +305,16 @@ actor FluidAudioDiarizationProvider: DiarizationProvider {
         return DiarizationDraft(segments: segments)
     }
 
-    nonisolated private static func bestMatch(
+    nonisolated static func bestMatch(
         for embedding: [Float],
-        profiles: [String: [Float]]
+        profiles: [String: [Float]],
+        excluding excludedProfiles: Set<String> = []
     ) -> (id: String, similarity: Double)? {
         guard !embedding.isEmpty else { return nil }
         return profiles.compactMap { id, profile in
-            guard profile.count == embedding.count else { return nil }
+            guard !excludedProfiles.contains(id), profile.count == embedding.count else {
+                return nil
+            }
             return (id, cosine(embedding, profile))
         }
         .max { $0.1 < $1.1 }

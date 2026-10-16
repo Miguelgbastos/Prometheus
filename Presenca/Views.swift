@@ -17,7 +17,6 @@ struct RecordView: View {
     @AppStorage("processingSchedule") private var scheduleRaw = ProcessingSchedule.automatic.rawValue
     @AppStorage("deferBelowTwentyPercent") private var deferBelowTwentyPercent = true
     @AppStorage("transcriptionLocale") private var transcriptionLocaleIdentifier = "pt-BR"
-    @AppStorage("expectedSpeakerCount") private var expectedSpeakerCount = 0
     @State private var resources = ResourceMonitor()
 
     var body: some View {
@@ -148,9 +147,6 @@ struct RecordView: View {
             captureSessionID: pendingDraft.sessionID
         )
         let asset = RecordingFileManager.makeAsset(for: pendingDraft)
-        recording.expectedSpeakerCount = expectedSpeakerCount == 0
-            ? nil
-            : expectedSpeakerCount
         asset.recording = recording
         recording.audioAsset = asset
         modelContext.insert(recording)
@@ -858,7 +854,6 @@ struct SettingsView: View {
     @AppStorage("deferBelowTwentyPercent") private var deferBelowTwentyPercent = true
     @AppStorage("transcriptionLocale") private var transcriptionLocaleIdentifier = "pt-BR"
     @AppStorage("useSpeechAnalyzer") private var useSpeechAnalyzer = false
-    @AppStorage("expectedSpeakerCount") private var expectedSpeakerCount = 0
     @State private var capabilities = DeviceCapabilityService()
     @State private var resources = ResourceMonitor()
 
@@ -927,17 +922,6 @@ struct SettingsView: View {
                         Text("Gravação e biblioteca continuam funcionando offline.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                }
-                Section("Falantes") {
-                    Picker("Quantidade esperada", selection: $expectedSpeakerCount) {
-                        Text("Automático").tag(0)
-                        ForEach(1...8, id: \.self) { count in
-                            Text("\(count)").tag(count)
-                        }
-                    }
-                    Text("O modo automático é recomendado. Esta preferência é aplicada às novas reuniões.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
                 }
                 Section("Inteligência local") {
                     Label(capabilities.intelligenceStatus.userMessage, systemImage: "brain.head.profile")

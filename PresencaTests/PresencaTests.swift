@@ -829,6 +829,28 @@ struct PresencaTests {
         ))
     }
 
+    @Test func legacyExpectedSpeakerCountBecomesAMinimumConstraint() {
+        #expect(DiarizationSpeakerConstraintPolicy.minimum(from: nil) == nil)
+        #expect(DiarizationSpeakerConstraintPolicy.minimum(from: 0) == nil)
+        #expect(DiarizationSpeakerConstraintPolicy.minimum(from: 4) == 4)
+    }
+
+    @Test func globalSpeakerMatchingCannotReuseAProfileInOneWindow() {
+        let first = UUID().uuidString
+        let second = UUID().uuidString
+        let profiles = [
+            first: [1.0, 0.0],
+            second: [0.0, 1.0]
+        ]
+        #expect(
+            FluidAudioDiarizationProvider.bestMatch(
+                for: [1.0, 0.0],
+                profiles: profiles,
+                excluding: [first]
+            )?.id == second
+        )
+    }
+
     @Test func processingScheduleKeepsManualAsAnExplicitChoice() {
         #expect(ProcessingSchedule(rawValue: "manual") == .manual)
     }

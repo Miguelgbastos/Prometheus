@@ -43,9 +43,30 @@ struct ParticipantsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("Detecção") {
-                if processing.liveRecordingID == recording.id,
-                   processing.transcriptionState == .transcribing {
+            if let legacyExpectedSpeakerCount = recording.expectedSpeakerCount {
+                Section("Atualização desta reunião") {
+                    Text("Esta gravação foi criada com uma referência anterior de \(legacyExpectedSpeakerCount) participantes. Ela será usada como número mínimo na nova identificação.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Button("Atualizar identificação", systemImage: "arrow.clockwise") {
+                        recording.processingJobs.forEach {
+                            $0.diarizationCheckpointData = nil
+                        }
+                        try? modelContext.save()
+                        Task {
+                            await processing.rediarize(
+                                recording: recording,
+                                in: modelContext
+                            )
+                        }
+                    }
+                    .disabled(recording.transcripts.isEmpty)
+                }
+            }
+
+            if processing.liveRecordingID == recording.id,
+               processing.transcriptionState == .transcribing {
+                Section("Identificando falantes") {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(processing.transcriptionProgressLabel)
                             .font(.footnote)
@@ -55,28 +76,6 @@ struct ParticipantsView: View {
                         )
                     }
                 }
-                Picker("Quantidade de falantes", selection: expectedSpeakerCount) {
-                    Text("Automático").tag(0)
-                    ForEach(1...8, id: \.self) { count in
-                        Text("\(count)").tag(count)
-                    }
-                }
-                Text("Use Automático normalmente. Informe a quantidade apenas quando você souber quantas pessoas falaram.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                Button("Detectar falantes agora", systemImage: "waveform.badge.magnifyingglass") {
-                    recording.processingJobs.forEach {
-                        $0.diarizationCheckpointData = nil
-                    }
-                    try? modelContext.save()
-                    Task {
-                        await processing.rediarize(
-                            recording: recording,
-                            in: modelContext
-                        )
-                    }
-                }
-                .disabled(recording.transcripts.isEmpty)
             }
 
             Section("Falantes detectados") {
@@ -100,31 +99,6 @@ struct ParticipantsView: View {
         }
         .navigationTitle("Falantes")
         .onDisappear { try? modelContext.save() }
-    }
-
-    private var expectedSpeakerCount: Binding<Int> {
-        Binding(
-            get: { recording.expectedSpeakerCount ?? 0 },
-            set: { value in
-                let previous = recording.expectedSpeakerCount
-                let updated = value == 0 ? nil : value
-                recording.expectedSpeakerCount = updated
-                guard DiarizationConfigurationPolicy.requiresNewDiarization(
-                    previousSpeakerCount: previous,
-                    newSpeakerCount: updated
-                ) else { return }
-                recording.processingJobs.forEach {
-                    $0.diarizationCheckpointData = nil
-                }
-                try? modelContext.save()
-                Task {
-                    await processing.rediarize(
-                        recording: recording,
-                        in: modelContext
-                    )
-                }
-            }
-        )
     }
 
     private func sample(for speaker: Speaker) -> String {
