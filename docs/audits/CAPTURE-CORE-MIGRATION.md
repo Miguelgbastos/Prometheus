@@ -41,3 +41,13 @@ conteúdo de reunião nos diagnósticos.
 O tap experimental anterior entregou amostras zeradas neste aparelho. Por isso
 o novo core é opt-in até ser validado no hardware e não substitui o gravador
 M4A atual por suposição.
+
+## Evidência física inicial
+
+- 16 de outubro de 2026 — piloto do modo `-audioEngineCapture` no iPhone:
+  sessão de 32,7 segundos, um CAF mono Float32 de 48 kHz e 6.282.496 bytes.
+  O manifesto finalizado declarou 1.569.600 amostras contínuas, do índice 0 ao
+  1.569.599, sem interrupções. Amostras em dois pontos internos continham
+  valores não nulos, descartando silêncio digital. Esta é apenas a validação
+  inicial de captura; rollover, background, bloqueio, interrupções e recovery
+  longo continuam requisitos para promover esse backend.
