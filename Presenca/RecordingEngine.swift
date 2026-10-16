@@ -329,7 +329,9 @@ final class RecordingEngine: NSObject {
         guard recorder != nil || segmentedCapture != nil else { return }
         recorder?.updateMeters()
         elapsed = currentCaptureElapsed
-        inputLevel = recorder.map { Self.normalizedLevel(fromDecibels: $0.averagePower(forChannel: 0)) } ?? 0
+        inputLevel = recorder.map { Self.normalizedLevel(fromDecibels: $0.averagePower(forChannel: 0)) }
+            ?? segmentedCapture?.inputLevel
+            ?? 0
         if elapsed - lastJournalCheckpointElapsed >= 15 {
             lastJournalCheckpointElapsed = elapsed
             RecordingRecoveryManager.checkpoint(

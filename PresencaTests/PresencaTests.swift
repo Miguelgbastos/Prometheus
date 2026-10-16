@@ -20,6 +20,12 @@ struct PresencaTests {
         ]) == .audioEngineSegments)
     }
 
+    @Test func audioEngineInputLevelMapsSilenceAndSpeechToTheVisualRange() {
+        #expect(AudioInputLevelMeter.normalizedLevel(rms: 0) < 0.04)
+        #expect(AudioInputLevelMeter.normalizedLevel(rms: 0.02) > 0.1)
+        #expect(AudioInputLevelMeter.normalizedLevel(rms: 1) == 1)
+    }
+
     @Test func captureManifestCheckpointKeepsTheFinalTimeline() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("PrometheusManifestCheckpoint-\(UUID().uuidString)", isDirectory: true)

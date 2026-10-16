@@ -19,6 +19,7 @@ final class AudioEngineSegmentedCapture {
     private var inputNode: AVAudioInputNode?
     private var manifestCheckpoint: CaptureManifestCheckpoint?
     private var tapInstalled = false
+    private let inputLevelMeter = AudioInputLevelMeter()
 
     init(configuration: RecordingConfiguration = .default) {
         self.configuration = configuration
@@ -49,8 +50,9 @@ final class AudioEngineSegmentedCapture {
             onBus: 0,
             bufferSize: 4_096,
             format: format
-        ) { [writer, checkpoint] buffer, _ in
+        ) { [writer, checkpoint, inputLevelMeter] buffer, _ in
             do {
+                inputLevelMeter.update(buffer)
                 let finalized = try writer.append(buffer)
                 guard !finalized.isEmpty else { return }
                 // A escrita do manifesto não acontece no callback de áudio.
@@ -89,6 +91,12 @@ final class AudioEngineSegmentedCapture {
         writer?.capturedDuration ?? 0
     }
 
+    /// Leitura para a interface. O nível é calculado no tap a partir do PCM,
+    /// em vez de depender do medidor exclusivo do `AVAudioRecorder`.
+    var inputLevel: Float {
+        inputLevelMeter.value
+    }
+
     func resume() throws {
         guard !engine.isRunning else { return }
         try engine.start()
@@ -119,6 +127,87 @@ final class AudioEngineSegmentedCapture {
         inputNode = nil
         manifestCheckpoint = nil
         return CompletedCapture(directory: directory, timeline: timeline)
+    }
+}
+
+/// Mantém apenas um valor agregado do último buffer para a interface. Não
+/// preserva PCM e não executa I/O no callback do tap.
+nonisolated final class AudioInputLevelMeter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storedValue: Float = 0
+
+    var value: Float {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedValue
+    }
+
+    func update(_ buffer: AVReadOnlyAudioPCMBuffer) {
+        guard buffer.frameLength > 0 else { return }
+        let frameLength = Int(buffer.frameLength)
+        let commonFormat = buffer.format.commonFormat
+        let meanSquare: Double = buffer.withUnsafeAudioBufferList { list in
+            guard list.pointee.mNumberBuffers > 0 else { return 0 }
+            let audioBuffer = list.pointee.mBuffers
+            guard let data = audioBuffer.mData else { return 0 }
+
+            switch commonFormat {
+            case .pcmFormatFloat32:
+                let count = min(frameLength, Int(audioBuffer.mDataByteSize) / MemoryLayout<Float>.stride)
+                guard count > 0 else { return 0 }
+                let samples = data.assumingMemoryBound(to: Float.self)
+                var total = 0.0
+                for index in 0..<count {
+                    let sample = Double(samples[index])
+                    total += sample * sample
+                }
+                return total / Double(count)
+            case .pcmFormatFloat64:
+                let count = min(frameLength, Int(audioBuffer.mDataByteSize) / MemoryLayout<Double>.stride)
+                guard count > 0 else { return 0 }
+                let samples = data.assumingMemoryBound(to: Double.self)
+                var total = 0.0
+                for index in 0..<count {
+                    let sample = samples[index]
+                    total += sample * sample
+                }
+                return total / Double(count)
+            case .pcmFormatInt16:
+                let count = min(frameLength, Int(audioBuffer.mDataByteSize) / MemoryLayout<Int16>.stride)
+                guard count > 0 else { return 0 }
+                let samples = data.assumingMemoryBound(to: Int16.self)
+                var total = 0.0
+                for index in 0..<count {
+                    let sample = Double(samples[index]) / Double(Int16.max)
+                    total += sample * sample
+                }
+                return total / Double(count)
+            case .pcmFormatInt32:
+                let count = min(frameLength, Int(audioBuffer.mDataByteSize) / MemoryLayout<Int32>.stride)
+                guard count > 0 else { return 0 }
+                let samples = data.assumingMemoryBound(to: Int32.self)
+                var total = 0.0
+                for index in 0..<count {
+                    let sample = Double(samples[index]) / Double(Int32.max)
+                    total += sample * sample
+                }
+                return total / Double(count)
+            case .otherFormat:
+                return 0
+            @unknown default:
+                return 0
+            }
+        }
+        let level = Self.normalizedLevel(rms: sqrt(meanSquare))
+        lock.lock()
+        storedValue = level
+        lock.unlock()
+    }
+
+    static func normalizedLevel(rms: Double) -> Float {
+        let decibels = 20 * log10(max(rms, 0.000_001))
+        let clamped = max(-60, min(0, decibels))
+        return Float(sqrt(pow(10, clamped / 20)))
     }
 }
 
