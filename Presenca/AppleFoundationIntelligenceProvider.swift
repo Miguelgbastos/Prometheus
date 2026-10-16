@@ -48,6 +48,16 @@ nonisolated enum MeetingAnalysisReductionPolicy {
     }
 }
 
+/// Mantém a geração estruturada compatível com o domínio e concisa para
+/// reuniões longas. A validação continua acontecendo antes da persistência.
+nonisolated enum MeetingAnalysisOutputPolicy {
+    static let maximumItemCount = 12
+
+    static func accepts(kind: String) -> Bool {
+        AnalysisItemKind(rawValue: kind) != nil
+    }
+}
+
 /// Implementação local do `IntelligenceProvider`. Ela usa exclusivamente o
 /// modelo de linguagem já gerenciado pelo sistema; não faz requisições de rede
 /// nem envia transcrições a serviços externos.
@@ -167,7 +177,8 @@ actor AppleFoundationIntelligenceProvider: IntelligenceProvider {
         ).content
 
         let items = output.items.compactMap { item -> MeetingAnalysisItemDraft? in
-            guard let kind = AnalysisItemKind(rawValue: item.kind),
+            guard MeetingAnalysisOutputPolicy.accepts(kind: item.kind),
+                  let kind = AnalysisItemKind(rawValue: item.kind),
                   !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 return nil
             }
@@ -264,13 +275,19 @@ private extension AppleFoundationIntelligenceProvider {
 private struct GeneratedMeetingAnalysis: Sendable {
     @Guide(description: "Resumo objetivo do conteúdo evidenciado, em português.")
     var summary: String
-    @Guide(description: "Itens apenas dos tipos keyPoint, topic, decision, actionItem ou followUp, sempre que apoiados pela evidência.")
+    @Guide(
+        description: "No máximo 12 itens, apenas dos tipos keyPoint, topic, decision, actionItem ou followUp e sempre apoiados pela evidência.",
+        .maximumCount(MeetingAnalysisOutputPolicy.maximumItemCount)
+    )
     var items: [GeneratedMeetingAnalysisItem]
 }
 
 @Generable
 private struct GeneratedMeetingAnalysisItem: Sendable {
-    @Guide(description: "Um dos valores exatos: keyPoint, topic, decision, actionItem ou followUp.")
+    @Guide(
+        description: "Um dos valores exatos: keyPoint, topic, decision, actionItem ou followUp.",
+        .anyOf(["keyPoint", "topic", "decision", "actionItem", "followUp"])
+    )
     var kind: String
     @Guide(description: "Texto objetivo, apoiado exclusivamente pela evidência.")
     var text: String

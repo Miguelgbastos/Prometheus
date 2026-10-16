@@ -576,6 +576,13 @@ struct PresencaTests {
         #expect(merged.items == [decision])
     }
 
+    @Test func foundationModelOutputOnlyAcceptsKnownAnalysisKinds() {
+        #expect(MeetingAnalysisOutputPolicy.maximumItemCount == 12)
+        #expect(MeetingAnalysisOutputPolicy.accepts(kind: AnalysisItemKind.decision.rawValue))
+        #expect(MeetingAnalysisOutputPolicy.accepts(kind: AnalysisItemKind.actionItem.rawValue))
+        #expect(!MeetingAnalysisOutputPolicy.accepts(kind: "inventedKind"))
+    }
+
     @Test func transcriptPresentationGroupsRecognitionFragmentsIntoReadableParagraphs() {
         let evidence = [
             TranscriptEvidence(startTime: 1, endTime: 1.2, text: "Oi"),
