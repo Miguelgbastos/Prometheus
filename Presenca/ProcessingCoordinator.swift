@@ -369,8 +369,27 @@ final class ProcessingCoordinator {
         let checkpoint = job.diarizationCheckpointData.flatMap {
             try? JSONDecoder().decode(DiarizationCheckpoint.self, from: $0)
         }
+        let diarizationStartedAt = Date.now
+        let benchmark = DiarizationBenchmarkCollector()
+        activeDiarizationBenchmark = benchmark
+        let resourceSampler = Task { @MainActor [weak benchmark] in
+            while !Task.isCancelled {
+                try? await Task.sleep(
+                    for: DiarizationBenchmarkReporter.resourceSamplingInterval
+                )
+                guard !Task.isCancelled else { return }
+                benchmark?.sample()
+            }
+        }
+        defer {
+            resourceSampler.cancel()
+            if activeDiarizationBenchmark === benchmark {
+                activeDiarizationBenchmark = nil
+            }
+        }
+        let diarizationProvider = FluidAudioDiarizationProvider()
         do {
-            let diarization = try await FluidAudioDiarizationProvider().diarize(
+            let diarization = try await diarizationProvider.diarize(
                 audio: AudioAssetDescriptor(
                     url: recording.originalAudioURL,
                     duration: recording.duration,
@@ -384,6 +403,17 @@ final class ProcessingCoordinator {
                 windowCompleted: { checkpoint in
                     try await callbackSink.persistDiarizationCheckpoint(checkpoint)
                 }
+            )
+            persistDiarizationBenchmark(
+                outcome: .completed,
+                recording: recording,
+                job: job,
+                profile: job.profile,
+                diarization: diarization,
+                provider: diarizationProvider.descriptor,
+                collector: benchmark,
+                startedAt: diarizationStartedAt,
+                failureDiagnostic: nil
             )
             let orderedSegments = transcript.segments.sorted {
                 $0.startTime < $1.startTime
@@ -425,14 +455,47 @@ final class ProcessingCoordinator {
             transcriptionProgress = 1
             transcriptionProgressLabel = "Falantes atualizados"
         } catch is CancellationError {
+            persistDiarizationBenchmark(
+                outcome: .cancelled,
+                recording: recording,
+                job: job,
+                profile: job.profile,
+                diarization: nil,
+                provider: diarizationProvider.descriptor,
+                collector: benchmark,
+                startedAt: diarizationStartedAt,
+                failureDiagnostic: nil
+            )
             transcriptionState = .idle
             transcriptionProgressLabel = "Diarização pausada"
         } catch OnDeviceDiarizationError.modelsUnavailable {
+            persistDiarizationBenchmark(
+                outcome: .failed,
+                recording: recording,
+                job: job,
+                profile: job.profile,
+                diarization: nil,
+                provider: diarizationProvider.descriptor,
+                collector: benchmark,
+                startedAt: diarizationStartedAt,
+                failureDiagnostic: .modelsUnavailable
+            )
             transcriptionState = .failed(
                 TranscriptionError.diarizationModelsUnavailable.localizedDescription
             )
             transcriptionProgressLabel = ""
         } catch {
+            persistDiarizationBenchmark(
+                outcome: .failed,
+                recording: recording,
+                job: job,
+                profile: job.profile,
+                diarization: nil,
+                provider: diarizationProvider.descriptor,
+                collector: benchmark,
+                startedAt: diarizationStartedAt,
+                failureDiagnostic: .classify(error)
+            )
             transcriptionState = .failed(
                 TranscriptionError.diarizationFailed.localizedDescription
             )
