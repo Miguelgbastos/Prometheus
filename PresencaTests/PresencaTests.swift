@@ -146,7 +146,8 @@ struct PresencaTests {
             continuity: .init(
                 speakerProfileCount: 4,
                 adjacentWindowBoundaryCount: 1,
-                boundariesWithSharedSpeakerCount: 1
+                boundariesWithSharedSpeakerCount: 1,
+                windowSpeakerCounts: [3, 4]
             ),
             resources: .init(
                 peakResidentMemoryBytes: 123_456,
@@ -168,6 +169,7 @@ struct PresencaTests {
         #expect(report.realTimeFactor == 0.25)
         #expect(report.speakerCountDifference == 0)
         #expect(report.continuity.boundaryContinuityCoverage == 1)
+        #expect(report.continuity.maximumWindowSpeakerCount == 4)
         #expect(report.scenarioDurationStatus == .incompleteDuration)
 
         let directory = FileManager.default.temporaryDirectory
@@ -220,6 +222,8 @@ struct PresencaTests {
         #expect(metrics.adjacentWindowBoundaryCount == 1)
         #expect(metrics.boundariesWithSharedSpeakerCount == 1)
         #expect(metrics.boundaryContinuityCoverage == 1)
+        #expect(metrics.windowSpeakerCounts == [1, 2])
+        #expect(metrics.maximumWindowSpeakerCount == 2)
     }
 
     @Test func diarizationBenchmarkScenarioRequiresThePlannedDuration() {
@@ -231,6 +235,18 @@ struct PresencaTests {
         #expect(DiarizationBenchmarkReporter.Scenario.fromLaunchArguments([
             "Prometheus", "-diarizationBenchmarkScenario"
         ]) == nil)
+        #expect(DiarizationBenchmarkReporter.Scenario.referenceSpeakerCount(
+            from: [
+                "Prometheus",
+                "-diarizationBenchmarkReferenceSpeakers", "4"
+            ]
+        ) == 4)
+        #expect(DiarizationBenchmarkReporter.Scenario.referenceSpeakerCount(
+            from: [
+                "Prometheus",
+                "-diarizationBenchmarkReferenceSpeakers", "0"
+            ]
+        ) == nil)
     }
 
     @Test func diarizationBenchmarkLoadsOnlyCurrentReportsAndEvaluatesTechnicalEvidence() throws {

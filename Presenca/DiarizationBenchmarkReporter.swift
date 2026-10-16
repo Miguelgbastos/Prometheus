@@ -39,6 +39,21 @@ nonisolated enum DiarizationBenchmarkReporter {
             }
             return Scenario(rawValue: arguments[flagIndex + 1])
         }
+
+        /// Referência usada apenas para avaliar um cenário físico conhecido.
+        /// Não é uma preferência de produto e nunca chega ao agrupador de
+        /// falantes: o resultado continua sendo uma medição independente.
+        static func referenceSpeakerCount(
+            from arguments: [String] = ProcessInfo.processInfo.arguments
+        ) -> Int? {
+            guard let flagIndex = arguments.firstIndex(
+                of: "-diarizationBenchmarkReferenceSpeakers"
+            ), arguments.indices.contains(flagIndex + 1),
+              let value = Int(arguments[flagIndex + 1]), value > 0 else {
+                return nil
+            }
+            return value
+        }
     }
 
     enum ScenarioDurationStatus: String, Codable, Sendable, Equatable {
@@ -102,6 +117,22 @@ nonisolated enum DiarizationBenchmarkReporter {
         let speakerProfileCount: Int
         let adjacentWindowBoundaryCount: Int
         let boundariesWithSharedSpeakerCount: Int
+        /// Contagens agregadas, uma por janela concluída. Elas permitem
+        /// distinguir uma subdetecção do motor de uma fusão indevida durante
+        /// a continuidade global, sem persistir IDs, embeddings ou conteúdo.
+        let windowSpeakerCounts: [Int]?
+
+        init(
+            speakerProfileCount: Int,
+            adjacentWindowBoundaryCount: Int,
+            boundariesWithSharedSpeakerCount: Int,
+            windowSpeakerCounts: [Int]? = nil
+        ) {
+            self.speakerProfileCount = speakerProfileCount
+            self.adjacentWindowBoundaryCount = adjacentWindowBoundaryCount
+            self.boundariesWithSharedSpeakerCount = boundariesWithSharedSpeakerCount
+            self.windowSpeakerCounts = windowSpeakerCounts
+        }
 
         var boundaryContinuityCoverage: Double? {
             guard adjacentWindowBoundaryCount > 0 else { return nil }
@@ -109,12 +140,17 @@ nonisolated enum DiarizationBenchmarkReporter {
                 / Double(adjacentWindowBoundaryCount)
         }
 
+        var maximumWindowSpeakerCount: Int? {
+            windowSpeakerCounts?.max()
+        }
+
         static func from(checkpoint: DiarizationCheckpoint?) -> ContinuityMetrics {
             guard let checkpoint else {
                 return .init(
                     speakerProfileCount: 0,
                     adjacentWindowBoundaryCount: 0,
-                    boundariesWithSharedSpeakerCount: 0
+                    boundariesWithSharedSpeakerCount: 0,
+                    windowSpeakerCounts: nil
                 )
             }
             let windows = checkpoint.windows.sorted { $0.index < $1.index }
@@ -128,7 +164,10 @@ nonisolated enum DiarizationBenchmarkReporter {
             return .init(
                 speakerProfileCount: checkpoint.speakerProfiles.count,
                 adjacentWindowBoundaryCount: max(0, windows.count - 1),
-                boundariesWithSharedSpeakerCount: sharedBoundaryCount
+                boundariesWithSharedSpeakerCount: sharedBoundaryCount,
+                windowSpeakerCounts: windows.map { window in
+                    Set(window.segments.map(\.speakerID)).count
+                }
             )
         }
     }

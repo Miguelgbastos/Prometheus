@@ -894,16 +894,20 @@ final class ProcessingCoordinator {
             .flatMap { try? JSONDecoder().decode(DiarizationCheckpoint.self, from: $0) }
         let completedWindowCount = checkpoint?.windows.count ?? 0
         let detectedSpeakerCount = Set(diarization?.segments.map(\.speakerID) ?? []).count
+        let scenario = DiarizationBenchmarkReporter.Scenario.fromLaunchArguments()
+        let benchmarkReference = scenario.flatMap { _ in
+            DiarizationBenchmarkReporter.Scenario.referenceSpeakerCount()
+        }
         let report = DiarizationBenchmarkReporter.Report(
             outcome: outcome,
             profile: profile,
             diarizationProvider: provider,
-            scenario: DiarizationBenchmarkReporter.Scenario.fromLaunchArguments(),
+            scenario: scenario,
             audioDurationSeconds: recording.duration,
             elapsedProcessingSeconds: Date.now.timeIntervalSince(startedAt),
             expectedWindowCount: expectedWindowCount,
             completedWindowCount: completedWindowCount,
-            expectedSpeakerCount: recording.expectedSpeakerCount,
+            expectedSpeakerCount: benchmarkReference ?? recording.expectedSpeakerCount,
             detectedSpeakerCount: detectedSpeakerCount,
             continuity: .from(checkpoint: checkpoint),
             resources: collector.metrics(),

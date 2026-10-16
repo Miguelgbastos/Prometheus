@@ -47,6 +47,12 @@ não aprova o Gate B por si só: o relatório ainda precisa mostrar conclusão,
 recursos adequados e continuidade, e os critérios de qualidade exigem uma base
 rotulada independente.
 
+Para um cenário físico conhecido, acrescente
+`-diarizationBenchmarkReferenceSpeakers` seguido da quantidade de pessoas que
+participam do teste. Esse valor é gravado somente como referência técnica para
+comparar a contagem detectada; não altera o agrupamento, não é exposto no app e
+não é uma configuração de produto.
+
 O avaliador local de evidências classifica cada cenário como não executado,
 incompleto ou pronto para revisão técnica. O último estado requer uma tentativa
 concluída com a duração prevista, cobertura total de janelas e sem estado
