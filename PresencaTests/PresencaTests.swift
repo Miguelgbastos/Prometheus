@@ -270,7 +270,7 @@ struct PresencaTests {
             elapsedProcessingSeconds: 40,
             expectedWindowCount: 1,
             completedWindowCount: 1,
-            expectedSpeakerCount: nil,
+            expectedSpeakerCount: 2,
             detectedSpeakerCount: 2,
             continuity: .init(
                 speakerProfileCount: 2,
@@ -299,18 +299,60 @@ struct PresencaTests {
             resources: resources,
             failureDiagnostic: .unavailable
         )
+        let missingReference = DiarizationBenchmarkReporter.Report(
+            finishedAt: Date(timeIntervalSince1970: 3_000),
+            outcome: .completed,
+            profile: .balanced,
+            scenario: .oneTwentyMinutes,
+            audioDurationSeconds: 7_200,
+            elapsedProcessingSeconds: 40,
+            expectedWindowCount: 12,
+            completedWindowCount: 12,
+            expectedSpeakerCount: nil,
+            detectedSpeakerCount: 3,
+            continuity: .init(
+                speakerProfileCount: 3,
+                adjacentWindowBoundaryCount: 11,
+                boundariesWithSharedSpeakerCount: 11
+            ),
+            resources: resources,
+            failureDiagnostic: nil
+        )
+        let countMismatch = DiarizationBenchmarkReporter.Report(
+            finishedAt: Date(timeIntervalSince1970: 4_000),
+            outcome: .completed,
+            profile: .balanced,
+            scenario: .sixtyMinutes,
+            audioDurationSeconds: 3_600,
+            elapsedProcessingSeconds: 40,
+            expectedWindowCount: 6,
+            completedWindowCount: 6,
+            expectedSpeakerCount: 4,
+            detectedSpeakerCount: 3,
+            continuity: .init(
+                speakerProfileCount: 3,
+                adjacentWindowBoundaryCount: 5,
+                boundariesWithSharedSpeakerCount: 5
+            ),
+            resources: resources,
+            failureDiagnostic: nil
+        )
         _ = try DiarizationBenchmarkReporter.persist(completed, in: directory)
         _ = try DiarizationBenchmarkReporter.persist(incomplete, in: directory)
+        _ = try DiarizationBenchmarkReporter.persist(missingReference, in: directory)
+        _ = try DiarizationBenchmarkReporter.persist(countMismatch, in: directory)
         try Data("not a report".utf8).write(to: directory.appendingPathComponent("corrupted.json"))
 
         let loaded = try DiarizationBenchmarkReporter.loadReports(in: directory)
-        #expect(loaded == [completed, incomplete])
+        #expect(loaded == [countMismatch, missingReference, completed, incomplete])
 
         let evidence = DiarizationBenchmarkReporter.evaluateScenarioEvidence(reports: loaded)
         #expect(evidence.first { $0.scenario == .fiveMinutes }?.state == .readyForTechnicalReview)
         #expect(evidence.first { $0.scenario == .fiveMinutes }?.completedAttemptCount == 1)
         #expect(evidence.first { $0.scenario == .thirtyMinutes }?.state == .incomplete)
-        #expect(evidence.first { $0.scenario == .sixtyMinutes }?.state == .notRun)
+        #expect(evidence.first { $0.scenario == .sixtyMinutes }?.state == .speakerCountMismatch)
+        #expect(evidence.first { $0.scenario == .sixtyMinutes }?.latestSpeakerCountDifference == -1)
+        #expect(evidence.first { $0.scenario == .oneTwentyMinutes }?.state == .missingSpeakerReference)
     }
 
     @Test func macFallbackStartsThirtyMinutesLater() {

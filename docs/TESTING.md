@@ -54,10 +54,11 @@ comparar a contagem detectada; não altera o agrupamento, não é exposto no app
 não é uma configuração de produto.
 
 O avaliador local de evidências classifica cada cenário como não executado,
-incompleto ou pronto para revisão técnica. O último estado requer uma tentativa
-concluída com a duração prevista, cobertura total de janelas e sem estado
-térmico crítico. Não é uma aprovação automática do Gate B nem uma medição de
-qualidade da diarização.
+incompleto, sem referência de falantes, com divergência de contagem ou pronto
+para revisão técnica. O último estado requer uma tentativa concluída com
+duração prevista, cobertura total de janelas, sem estado térmico crítico e
+contagem compatível com a referência. Não é uma aprovação automática do Gate B
+nem uma medição de qualidade da diarização.
 ## Capture Gate / RecorderLab
 
 Em um build de diagnóstico, iniciar o app com o argumento de lançamento

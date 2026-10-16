@@ -261,6 +261,8 @@ nonisolated enum DiarizationBenchmarkReporter {
         enum State: String, Sendable, Equatable {
             case notRun
             case incomplete
+            case missingSpeakerReference
+            case speakerCountMismatch
             case readyForTechnicalReview
         }
 
@@ -271,6 +273,7 @@ nonisolated enum DiarizationBenchmarkReporter {
         let latestFinishedAt: Date?
         let highestThermalState: ThermalState?
         let bestBoundaryContinuityCoverage: Double?
+        let latestSpeakerCountDifference: Int?
 
         var id: Scenario { scenario }
     }
@@ -318,10 +321,10 @@ nonisolated enum DiarizationBenchmarkReporter {
         .sorted { $0.finishedAt > $1.finishedAt }
     }
 
-    /// Um cenário fica pronto para revisão técnica quando houve ao menos uma
-    /// execução completa, com todas as janelas concluídas e sem térmica
-    /// crítica. A qualidade da diarização continua exigindo referência
-    /// rotulada e avaliação humana separadas.
+    /// Um cenário só fica pronto para revisão técnica quando houve uma
+    /// execução completa, sem térmica crítica, com referência conhecida e
+    /// contagem compatível. Ainda assim, não mede DER, sobreposição ou erros
+    /// de split/merge: esses exigem uma avaliação humana separada.
     static func evaluateScenarioEvidence(
         reports: [Report]
     ) -> [ScenarioEvidence] {
@@ -335,18 +338,29 @@ nonisolated enum DiarizationBenchmarkReporter {
                     && $0.coverage == 1
                     && $0.resources.highestThermalState != .critical
             }
+            let referenced = completed.filter { $0.expectedSpeakerCount != nil }
+            let matchingCount = referenced.filter { $0.speakerCountDifference == 0 }
+            let state: ScenarioEvidence.State
+            if completed.isEmpty {
+                state = attempts.isEmpty ? .notRun : .incomplete
+            } else if referenced.isEmpty {
+                state = .missingSpeakerReference
+            } else if matchingCount.isEmpty {
+                state = .speakerCountMismatch
+            } else {
+                state = .readyForTechnicalReview
+            }
             return ScenarioEvidence(
                 scenario: scenario,
-                state: completed.isEmpty
-                    ? (attempts.isEmpty ? .notRun : .incomplete)
-                    : .readyForTechnicalReview,
+                state: state,
                 attemptCount: attempts.count,
                 completedAttemptCount: completed.count,
                 latestFinishedAt: attempts.first?.finishedAt,
                 highestThermalState: attempts.map(\.resources.highestThermalState).max(),
                 bestBoundaryContinuityCoverage: attempts.compactMap {
                     $0.continuity.boundaryContinuityCoverage
-                }.max()
+                }.max(),
+                latestSpeakerCountDifference: referenced.first?.speakerCountDifference
             )
         }
     }
