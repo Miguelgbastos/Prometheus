@@ -621,7 +621,17 @@ final class ProcessingCoordinator {
                 let diarizationStartedAt = Date.now
                 let benchmark = DiarizationBenchmarkCollector()
                 activeDiarizationBenchmark = benchmark
+                let resourceSampler = Task { @MainActor [weak benchmark] in
+                    while !Task.isCancelled {
+                        try? await Task.sleep(
+                            for: DiarizationBenchmarkReporter.resourceSamplingInterval
+                        )
+                        guard !Task.isCancelled else { return }
+                        benchmark?.sample()
+                    }
+                }
                 defer {
+                    resourceSampler.cancel()
                     if activeDiarizationBenchmark === benchmark {
                         activeDiarizationBenchmark = nil
                     }

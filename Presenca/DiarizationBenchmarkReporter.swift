@@ -5,6 +5,9 @@ import Foundation
 nonisolated enum DiarizationBenchmarkReporter {
     static let schemaVersion = 3
     static let maximumStoredReports = 100
+    /// A coleta é deliberadamente esparsa: mede picos de uma execução longa
+    /// sem competir com a diarização ou manter dados de áudio em memória.
+    static let resourceSamplingInterval: Duration = .seconds(5)
 
     enum Scenario: String, Codable, Sendable, CaseIterable {
         case fiveMinutes = "5m"
