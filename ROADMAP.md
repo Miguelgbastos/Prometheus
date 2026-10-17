@@ -127,14 +127,14 @@ incluir rota Bluetooth e recuperação.
 4. Inteligência local estruturada e análise em chunks.
 5. iCloud opcional, exportação, webhooks e StoreKit, cada um em entrega isolada.
 
-## Fase atual — Gate B: diarização local
+## Certificado por aceite do produto — Gate B: diarização local
 
 O foco agora é medir a identificação local de falantes em janelas de dez
 minutos, preservando identidade global e retomada por checkpoint. Cada tentativa
 gera um relatório técnico local sem conteúdo da reunião: duração, cobertura das
 janelas, contagem de falantes, tempo de processamento, pico de memória e CPU,
-estado térmico e categoria estável de falha. Os cenários de 5, 30, 60 e 120
-minutos continuam necessários para a decisão de produto do Gate B.
+estado térmico e categoria estável de falha. Os cenários inicialmente previstos
+eram 5, 30, 60 e 120 minutos.
 
 Quando uma reunião tiver uma quantidade esperada de falantes, o mesmo relatório
 também compara essa referência com a contagem detectada. Essa leitura é um
@@ -173,6 +173,23 @@ splits/merges ou a avaliação humana sobre uma base rotulada.
   ela comprova cobertura e recursos, mas não aprova contagem, DER, sobreposição
   ou Gate B. O áudio original permaneceu local e não foi copiado para o
   diagnóstico.
+- 16 de outubro de 2026 — validação final de 5min10s concluída no iPhone:
+  6/6 trechos de transcrição local em 8,70s e 1/1 janela de diarização em
+  2,60s; térmica nominal, bateria estável e um falante detectado. O áudio
+  original permaneceu local e não foi copiado para o diagnóstico.
+- 16 de outubro de 2026 — validação final de 30min08s concluída no iPhone:
+  31/31 trechos de transcrição local em 50,79s e 4/4 janelas de diarização em
+  13,98s; térmica nominal, bateria estável, pico de memória residente de
+  763,4 MB e quatro vozes globais detectadas. As três fronteiras entre janelas
+  compartilharam ao menos um cluster global. O áudio original permaneceu local
+  e não foi copiado para o diagnóstico.
+
+Em 16 de outubro de 2026, o responsável pelo produto aceitou o Gate B com as
+validações físicas de 5 e 30 minutos acima. Os cenários de 60 e 120 minutos e
+uma base rotulada para DER, sobreposição e splits/merges foram explicitamente
+dispensados para esta decisão de produto; portanto não são tratados como
+testados ou aprovados. Permanecem como observabilidade opcional para uma futura
+versão de confiabilidade estendida.
 
 ## Deliberadamente fora desta entrega
 

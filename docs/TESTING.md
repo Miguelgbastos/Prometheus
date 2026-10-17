@@ -32,12 +32,17 @@ Para execuções com mais de uma janela, ele também inclui apenas contagens
 agregadas de fronteiras consecutivas que compartilham algum cluster global;
 isso aponta continuidade de identidade sem persistir qualquer ID de falante.
 
-O Gate B deve executar os cenários físicos de 5, 30, 60 e 120 minutos. Cada
-cenário registra o perfil escolhido, número esperado de falantes quando houver,
-resultado de contagem, continuidade de identidade entre janelas, térmica e
-ausência de encerramento pelo sistema. DER, sobreposição e splits/merges só
-podem ser aprovados contra um conjunto de referência rotulado e separado das
-reuniões pessoais do usuário.
+O plano original do Gate B prevê cenários físicos de 5, 30, 60 e 120 minutos.
+Cada cenário registra o perfil escolhido, número esperado de falantes quando
+houver, resultado de contagem, continuidade de identidade entre janelas,
+térmica e ausência de encerramento pelo sistema. DER, sobreposição e
+splits/merges só podem ser aprovados contra um conjunto de referência rotulado
+e separado das reuniões pessoais do usuário.
+
+Em 16 de outubro de 2026, o responsável pelo produto aceitou este gate com as
+validações físicas de 5 e 30 minutos. Os testes de 60 e 120 minutos e a base
+rotulada de qualidade ficaram dispensados para essa decisão específica; não
+devem ser apresentados como executados ou como uma validação de DER.
 
 Para etiquetar uma execução física no Xcode, acrescente
 `-diarizationBenchmarkScenario` seguido de `5m`, `30m`, `60m` ou `120m` aos
