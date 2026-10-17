@@ -517,6 +517,55 @@ struct PresencaTests {
         )
     }
 
+    @Test func analysisEvaluationDropsUnanchoredCommitmentsAndDuplicates() {
+        let evaluation = MeetingAnalysisQualityPolicy.evaluate(
+            MeetingAnalysisDraft(
+                summary: "  A equipe aprovou a proposta.  ",
+                items: [
+                    MeetingAnalysisItemDraft(
+                        kind: .decision,
+                        text: "  Aprovar a proposta  ",
+                        sourceTimestamp: 42.4
+                    ),
+                    MeetingAnalysisItemDraft(
+                        kind: .decision,
+                        text: "aprovar a proposta",
+                        sourceTimestamp: 42
+                    ),
+                    MeetingAnalysisItemDraft(
+                        kind: .actionItem,
+                        text: "Enviar o contrato",
+                        sourceTimestamp: nil
+                    ),
+                    MeetingAnalysisItemDraft(
+                        kind: .keyPoint,
+                        text: "Risco de prazo",
+                        sourceTimestamp: nil
+                    )
+                ]
+            ),
+            evidenceTimestamps: [0, 42, 90],
+            audioDuration: 120
+        )
+
+        #expect(evaluation.hasUsableSummary)
+        #expect(evaluation.draft.summary == "A equipe aprovou a proposta.")
+        #expect(evaluation.draft.items.count == 2)
+        #expect(evaluation.draft.items[0].sourceTimestamp == 42)
+        #expect(evaluation.draft.items[1].kind == .keyPoint)
+        #expect(evaluation.discardedItemCount == 2)
+    }
+
+    @Test func analysisEvaluationRejectsAnEmptySummary() {
+        let evaluation = MeetingAnalysisQualityPolicy.evaluate(
+            MeetingAnalysisDraft(summary: "  ", items: []),
+            evidenceTimestamps: [0],
+            audioDuration: 1
+        )
+
+        #expect(!evaluation.hasUsableSummary)
+    }
+
     @Test func diarizationFailureNeverDiscardsCompletedTranscription() {
         #expect(
             DiarizationFallbackPolicy.shouldCompleteTranscript(

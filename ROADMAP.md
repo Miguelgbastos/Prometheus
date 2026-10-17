@@ -133,6 +133,10 @@ incluir rota Bluetooth e recuperação.
   exige primeiro plano e não publica reuniões, títulos, áudio ou transcrições
   no sistema. Abrir reuniões pelo Spotlight e expor entidades do app continuam
   bloqueados até uma configuração explícita de privacidade.
+- Avaliação determinística local da saída de resumos: remove duplicatas e só
+  preserva decisões, tarefas e acompanhamentos quando têm um timestamp
+  verificável na transcrição. Não usa a reunião para treinar ou consultar um
+  serviço externo.
 
 ## Certificado por aceite do produto — Gate B: diarização local
 
