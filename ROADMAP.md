@@ -127,6 +127,13 @@ incluir rota Bluetooth e recuperação.
 4. Inteligência local estruturada e análise em chunks.
 5. iCloud opcional, exportação, webhooks e StoreKit, cada um em entrega isolada.
 
+### Entrega em andamento — integração de sistema local
+
+- Atalho App Intents para iniciar uma gravação pelo Siri ou Atalhos. A ação
+  exige primeiro plano e não publica reuniões, títulos, áudio ou transcrições
+  no sistema. Abrir reuniões pelo Spotlight e expor entidades do app continuam
+  bloqueados até uma configuração explícita de privacidade.
+
 ## Certificado por aceite do produto — Gate B: diarização local
 
 O foco agora é medir a identificação local de falantes em janelas de dez

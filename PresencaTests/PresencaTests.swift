@@ -7,11 +7,17 @@
 
 import Foundation
 import AVFAudio
+import AppIntents
 import SwiftData
 import Testing
 @testable import Presenca
 
 struct PresencaTests {
+
+    @Test func startRecordingIntentAlwaysRunsInTheForeground() {
+        #expect(StartRecordingAppIntent.supportedModes == .foreground(.immediate))
+        #expect(PrometheusAppShortcuts.appShortcuts.count == 1)
+    }
 
     @Test func audioEngineCaptureRequiresAnExplicitDiagnosticArgument() {
         #expect(CaptureBackend.fromLaunchArguments(["Prometheus"]) == .m4aRecorder)

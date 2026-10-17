@@ -25,7 +25,7 @@ struct StopRecordingLiveActivityIntent: LiveActivityIntent {
     // AVAudioRecorder vivo. Abrir o app torna a ação verificável; se o
     // processo já tiver terminado, o próximo launch oferece o áudio
     // recuperado em vez de exibir uma Live Activity presa.
-    static var openAppWhenRun: Bool { true }
+    static var supportedModes: IntentModes { .foreground(.immediate) }
 
     func perform() async throws -> some IntentResult {
         await MainActor.run {

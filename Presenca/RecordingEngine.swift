@@ -72,6 +72,9 @@ final class RecordingEngine: NSObject {
         RecordingLiveActivityActions.installStopRecordingHandler { [weak self] in
             self?.requestStopFromLiveActivity()
         }
+        RecordingAppIntentActions.installStartRecordingHandler { [weak self] in
+            await self?.start()
+        }
         interruptionController.onEvent = { [weak self] event in self?.handleSessionEvent(event) }
         interruptionController.start()
     }
