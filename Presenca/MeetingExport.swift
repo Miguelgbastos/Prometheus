@@ -40,6 +40,87 @@ nonisolated enum MeetingExportError: LocalizedError {
     }
 }
 
+/// Governança das cópias criadas para o share sheet. Esses arquivos não são a
+/// biblioteca do usuário: são cópias temporárias, isoladas em um diretório
+/// conhecido e removidas depois do período de retenção. Nunca percorremos nem
+/// removemos arquivos fora de `MeetingExports`.
+nonisolated enum MeetingExportMaintenance {
+    static let directoryName = "MeetingExports"
+    static let retentionInterval: TimeInterval = 24 * 60 * 60
+
+    static func defaultExportsRoot() throws -> URL {
+        let root = try FileManager.default.url(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+        return root.appendingPathComponent(directoryName, isDirectory: true)
+    }
+
+    /// Remove somente diretórios de uma reunião que já expiraram. Falhas de
+    /// I/O são deliberadamente locais: uma exportação antiga jamais impede a
+    /// criação de uma nova cópia, e a próxima abertura tenta limpar de novo.
+    @discardableResult
+    static func cleanupExpiredCopies(
+        in exportsRoot: URL,
+        now: Date = .now
+    ) -> Int {
+        guard exportsRoot.lastPathComponent == directoryName,
+              let entries = try? FileManager.default.contentsOfDirectory(
+                at: exportsRoot,
+                includingPropertiesForKeys: [
+                    .isDirectoryKey,
+                    .contentModificationDateKey,
+                    .creationDateKey
+                ],
+                options: [.skipsHiddenFiles]
+              ) else {
+            return 0
+        }
+
+        var removed = 0
+        for entry in entries {
+            guard let values = try? entry.resourceValues(forKeys: [
+                .isDirectoryKey,
+                .contentModificationDateKey,
+                .creationDateKey
+            ]),
+            values.isDirectory == true,
+            let lastModified = values.contentModificationDate ?? values.creationDate,
+            now.timeIntervalSince(lastModified) >= retentionInterval else {
+                continue
+            }
+
+            if (try? FileManager.default.removeItem(at: entry)) != nil {
+                removed += 1
+            }
+        }
+        return removed
+    }
+
+    static func storageUsage(in exportsRoot: URL) -> Int64 {
+        guard exportsRoot.lastPathComponent == directoryName,
+              let enumerator = FileManager.default.enumerator(
+                at: exportsRoot,
+                includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey],
+                options: [.skipsHiddenFiles]
+              ) else {
+            return 0
+        }
+
+        var total: Int64 = 0
+        for case let fileURL as URL in enumerator {
+            guard let values = try? fileURL.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+                  values.isRegularFile == true else {
+                continue
+            }
+            total += Int64(values.fileSize ?? 0)
+        }
+        return total
+    }
+}
+
 /// Valor imutável e enviável ao gerador de arquivos. Ele impede que o
 /// trabalho de I/O precise tocar nos modelos SwiftData diretamente.
 nonisolated struct MeetingExportSnapshot: Sendable, Codable {
@@ -123,12 +204,19 @@ nonisolated struct MeetingExportSnapshot: Sendable, Codable {
 /// conteúdo sai do aparelho até que o usuário escolha um destino no share sheet.
 actor MeetingExportBuilder {
     private let fileManager = FileManager.default
+    private let exportsRootOverride: URL?
+
+    init(exportsRoot: URL? = nil) {
+        self.exportsRootOverride = exportsRoot
+    }
 
     func export(_ snapshot: MeetingExportSnapshot, as format: MeetingExportFormat) throws -> URL {
         let directory = try exportDirectory(for: snapshot)
-        let destination = directory
-            .appendingPathComponent(fileNameBase(for: snapshot))
-            .appendingPathExtension(format.fileExtension)
+        let destination = nextAvailableDestination(
+            in: directory,
+            baseName: fileNameBase(for: snapshot),
+            fileExtension: format.fileExtension
+        )
 
         switch format {
         case .originalAudio:
@@ -199,17 +287,30 @@ actor MeetingExportBuilder {
     }
 
     private func exportDirectory(for snapshot: MeetingExportSnapshot) throws -> URL {
-        let root = try fileManager.url(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask,
-            appropriateFor: nil,
-            create: true
-        )
+        let root = try exportsRootOverride ?? MeetingExportMaintenance.defaultExportsRoot()
+        _ = MeetingExportMaintenance.cleanupExpiredCopies(in: root)
         let directory = root
-            .appendingPathComponent("MeetingExports", isDirectory: true)
             .appendingPathComponent(snapshot.recordingID.uuidString, isDirectory: true)
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory
+    }
+
+    private func nextAvailableDestination(
+        in directory: URL,
+        baseName: String,
+        fileExtension: String
+    ) -> URL {
+        var ordinal = 1
+        while true {
+            let suffix = ordinal == 1 ? "" : "-\(ordinal)"
+            let candidate = directory
+                .appendingPathComponent(baseName + suffix)
+                .appendingPathExtension(fileExtension)
+            if !fileManager.fileExists(atPath: candidate.path) {
+                return candidate
+            }
+            ordinal += 1
+        }
     }
 
     private func fileNameBase(for snapshot: MeetingExportSnapshot) -> String {

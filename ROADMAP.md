@@ -137,6 +137,10 @@ incluir rota Bluetooth e recuperação.
   preserva decisões, tarefas e acompanhamentos quando têm um timestamp
   verificável na transcrição. Não usa a reunião para treinar ou consultar um
   serviço externo.
+- Exportação manual endurecida: cópias não sobrescrevem uma exportação anterior,
+  não alteram o áudio original e ficam elegíveis para limpeza local após 24
+  horas, na próxima abertura ou exportação. A preparação de iCloud continua
+  separada e desativada até haver consentimento explícito e configuração própria.
 
 ## Certificado por aceite do produto — Gate B: diarização local
 

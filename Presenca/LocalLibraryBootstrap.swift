@@ -53,6 +53,9 @@ final class LocalLibraryBootstrap {
 
     func configureBackgroundProcessing(coordinator: ProcessingCoordinator) {
         guard isReady, !AppRuntime.isRunningTests else { return }
+        if let exportsRoot = try? MeetingExportMaintenance.defaultExportsRoot() {
+            _ = MeetingExportMaintenance.cleanupExpiredCopies(in: exportsRoot)
+        }
         if !backgroundProcessingConfigured {
             TranscriptionTemporaryFileCleanup.cleanupOrphans()
             TranscriptionBackgroundTaskManager.shared.registerAutomaticHandler()

@@ -1006,6 +1006,13 @@ struct PrivacyCenterView: View {
                 LabeledContent("Gravações", value: ByteCountFormatter.string(fromByteCount: RecordingFileManager.storageUsage(), countStyle: .file))
                 LabeledContent("Reuniões", value: "\(recordings.count)")
                 LabeledContent("Transcrições", value: "\(recordings.flatMap(\.transcripts).count)")
+                LabeledContent(
+                    "Cópias temporárias",
+                    value: ByteCountFormatter.string(
+                        fromByteCount: temporaryExportStorageUsage,
+                        countStyle: .file
+                    )
+                )
             }
             Section("Fluxo de dados") {
                 Label("Conteúdo permanece neste iPhone", systemImage: "iphone")
@@ -1014,11 +1021,16 @@ struct PrivacyCenterView: View {
                 Label("Webhooks desativados", systemImage: "arrow.up.right.circle")
             }
             Section {
-                Text("Exportação e apagamento total serão apresentados somente quando tiverem uma confirmação explícita e uma rotina de verificação de arquivos.")
+                Text("Uma cópia só sai do iPhone se você escolher um destino na tela de compartilhamento. As cópias temporárias ficam neste iPhone e são limpas na próxima abertura ou exportação após 24 horas.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
         .navigationTitle("Dados e privacidade")
+    }
+
+    private var temporaryExportStorageUsage: Int64 {
+        guard let root = try? MeetingExportMaintenance.defaultExportsRoot() else { return 0 }
+        return MeetingExportMaintenance.storageUsage(in: root)
     }
 }
 

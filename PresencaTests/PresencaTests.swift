@@ -788,12 +788,45 @@ struct PresencaTests {
             analysisItems: []
         )
 
-        let export = try await MeetingExportBuilder().export(snapshot, as: .originalAudio)
-        defer { try? FileManager.default.removeItem(at: export.deletingLastPathComponent()) }
+        let exportsRoot = directory.appendingPathComponent(MeetingExportMaintenance.directoryName, isDirectory: true)
+        let builder = MeetingExportBuilder(exportsRoot: exportsRoot)
+        let export = try await builder.export(snapshot, as: .originalAudio)
+        let secondExport = try await builder.export(snapshot, as: .originalAudio)
 
         #expect(try Data(contentsOf: original) == originalData)
         #expect(try Data(contentsOf: export) == originalData)
         #expect(export.pathExtension == "m4a")
+        #expect(try Data(contentsOf: secondExport) == originalData)
+        #expect(export != secondExport)
+        #expect(secondExport.lastPathComponent.hasSuffix("-2.m4a"))
+    }
+
+    @Test func expiredTemporaryExportsAreRemovedWithoutTouchingRecentCopies() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            .appendingPathComponent(MeetingExportMaintenance.directoryName, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent()) }
+
+        let expired = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let recent = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: expired, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: recent, withIntermediateDirectories: true)
+        try Data("expired".utf8).write(to: expired.appendingPathComponent("meeting.txt"))
+        try Data("recent".utf8).write(to: recent.appendingPathComponent("meeting.txt"))
+
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        try FileManager.default.setAttributes(
+            [.modificationDate: now.addingTimeInterval(-MeetingExportMaintenance.retentionInterval - 1)],
+            ofItemAtPath: expired.path
+        )
+        try FileManager.default.setAttributes(
+            [.modificationDate: now.addingTimeInterval(-60)],
+            ofItemAtPath: recent.path
+        )
+
+        #expect(MeetingExportMaintenance.cleanupExpiredCopies(in: root, now: now) == 1)
+        #expect(!FileManager.default.fileExists(atPath: expired.path))
+        #expect(FileManager.default.fileExists(atPath: recent.path))
     }
 
     @Test @MainActor func completedTranscriptIsPreservedAsAnInitialProcessingResult() throws {

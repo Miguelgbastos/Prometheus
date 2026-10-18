@@ -9,8 +9,11 @@
 ## Dados que não saem do aparelho
 
 Não existem SDKs de backend, analytics, IA externa, webhook, CloudKit ou
-exportação automática configurados. A tela de privacidade torna esse estado
-visível ao usuário.
+exportação automática configurados. A exportação é manual: uma cópia local é
+preparada apenas após a ação explícita e só deixa o aparelho se houver escolha
+de destino no share sheet. Essas cópias temporárias ficam elegíveis para
+limpeza após 24 horas e são removidas na próxima abertura ou exportação. A tela
+de privacidade torna esse estado visível ao usuário.
 
 ## Exclusão
 
