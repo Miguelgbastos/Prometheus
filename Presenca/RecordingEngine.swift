@@ -29,7 +29,18 @@ nonisolated enum CaptureBackend: Equatable, Sendable {
 @MainActor
 @Observable
 final class RecordingEngine: NSObject {
-    enum EngineState: Equatable { case idle, requestingPermission, recording, paused, interrupted, failed(String) }
+    enum EngineState: Equatable {
+        case idle, requestingPermission, recording, paused, interrupted, failed(String)
+
+        /// Recuperação pertence a uma sessão nova/com falha, nunca à captura
+        /// viva. O SwiftUI pode recriar RecordView durante uma interrupção.
+        var allowsLaunchRecovery: Bool {
+            switch self {
+            case .idle, .failed: true
+            case .requestingPermission, .recording, .paused, .interrupted: false
+            }
+        }
+    }
 
     private(set) var state: EngineState = .idle
     private(set) var elapsed: TimeInterval = 0
@@ -42,7 +53,7 @@ final class RecordingEngine: NSObject {
     /// Valor normalizado entre 0 e 1 para uma indicação visual simples.
     private(set) var inputLevel: Float = 0
     private(set) var recoverableDraft: RecordingDraft?
-    private var recorder: AVAudioRecorder?
+    private var recorder: M4AContinuationRecorder?
     private var segmentedCapture: AudioEngineSegmentedCapture?
     private var recordingURL: URL?
     private var recordingStartedAt: Date?
@@ -75,6 +86,12 @@ final class RecordingEngine: NSObject {
         RecordingAppIntentActions.installStartRecordingHandler { [weak self] in
             await self?.start()
         }
+        RecordingAppIntentActions.installControls(RecordingIntentControls(
+            state: { [weak self] in self?.state },
+            isFinalizing: { [weak self] in self?.isStopping ?? false },
+            pause: { [weak self] in self?.pause() },
+            resume: { [weak self] in self?.resume() }
+        ))
         interruptionController.onEvent = { [weak self] event in self?.handleSessionEvent(event) }
         interruptionController.start()
     }
@@ -82,6 +99,7 @@ final class RecordingEngine: NSObject {
     var isCapturing: Bool {
         state == .recording || state == .paused || state == .interrupted
     }
+    var isFinalizing: Bool { isStopping }
 
     func requestPermission() async -> Bool {
         state = .requestingPermission
@@ -119,19 +137,10 @@ final class RecordingEngine: NSObject {
             TranscriptionBackgroundTaskManager.shared.suspendAutomaticProcessingForActiveCapture()
             switch captureBackend {
             case .m4aRecorder:
-                url = try RecordingFileManager.makeImmutableAudioURL()
+                url = try RecordingFileManager.makeImmutableAudioURL().appendingPathExtension("parts")
+                let recorder = try M4AContinuationRecorder(directory: url, sessionID: sessionID, createdAt: startedAt, delegate: self)
                 try RecordingRecoveryManager.saveJournal(for: url, createdAt: startedAt, sessionID: sessionID, phase: .recording, elapsed: 0, lifecycleEvent: "recordingStarted")
-                let settings: [String: Any] = [
-                    AVFormatIDKey: kAudioFormatMPEG4AAC,
-                    AVSampleRateKey: 44_100,
-                    AVNumberOfChannelsKey: 1,
-                    AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
-                    AVEncoderBitRateKey: 64_000
-                ]
-                let recorder = try AVAudioRecorder(url: url, settings: settings)
-                recorder.delegate = self
-                recorder.isMeteringEnabled = true
-                guard recorder.record() else { throw RecordingError.couldNotStart }
+                try recorder.record()
                 self.recorder = recorder
             case .audioEngineSegments:
                 url = try RecordingFileManager.makeSessionDirectory(sessionID: sessionID)
@@ -169,9 +178,11 @@ final class RecordingEngine: NSObject {
 
     func pause(reason: String = "Pausada manualmente") {
         guard case .recording = state else { return }
-        recorder?.pause()
+        do { try recorder?.pause(reason: reason) }
+        catch { lastError = error.localizedDescription }
         segmentedCapture?.pause()
         let captureElapsed = currentCaptureElapsed
+        elapsed = max(elapsed, captureElapsed)
         state = .paused
         inputLevel = 0
         timer?.invalidate()
@@ -191,41 +202,58 @@ final class RecordingEngine: NSObject {
     }
 
     func resume() {
-        guard state == .paused || state == .interrupted else { return }
+        guard !isStopping, state == .paused || state == .interrupted else { return }
         do {
             try audioSession.activateForRecording()
         } catch {
-            fail(error.localizedDescription)
+            statusNotice = "Ainda não foi possível reativar o microfone. A mesma sessão permanece pausada; tente Retomar novamente."
+            lastError = error.localizedDescription
             return
         }
         do {
-            if let recorder, !recorder.record() { throw RecordingError.couldNotStart }
+            guard recorder != nil || segmentedCapture != nil else { throw RecordingError.couldNotStart }
+            try recorder?.record()
             try segmentedCapture?.resume()
         } catch {
-            fail(error.localizedDescription)
+            statusNotice = "Não foi possível retomar agora. Os trechos anteriores foram preservados; tente novamente ou pare e salve."
+            lastError = error.localizedDescription
             return
         }
         state = .recording
         statusNotice = nil
+        lastError = nil
         RecordingRecoveryManager.checkpoint(
             phase: .recording,
             elapsed: currentCaptureElapsed,
             lifecycleEvent: "recordingResumed"
         )
         captureBenchmark.recordInterruption("Retomada da gravação", route: .current())
+        beginBackgroundProtectionIfNeeded()
         startTimer()
         liveActivity.updateRecording(elapsed: currentCaptureElapsed)
     }
 
     func stop() async -> RecordingDraft? {
-        guard !isStopping, let url = recordingURL else { return nil }
+        guard !isStopping, var url = recordingURL else { return nil }
         isStopping = true
         defer { isStopping = false }
         let duration: TimeInterval
         if let recorder {
-            let inMemoryDuration = recorder.currentTime
-            recorder.stop()
-            duration = RecordingFileManager.duration(of: url) ?? inMemoryDuration
+            do {
+                timer?.invalidate()
+                let completed = try await recorder.finish()
+                url = completed.url
+                duration = completed.duration
+                try RecordingRecoveryManager.saveJournal(for: url, createdAt: recordingStartedAt ?? .now,
+                    sessionID: recordingSessionID, phase: .paused, elapsed: duration, lifecycleEvent: "partsAssembled",
+                    timeZoneIdentifier: RecordingRecoveryManager.captureTimeZoneIdentifier)
+            } catch {
+                state = .interrupted
+                statusNotice = "Os trechos estão preservados. Não foi possível finalizar o áudio; tente Parar e salvar novamente."
+                lastError = error.localizedDescription
+                liveActivity.interrupt(elapsed: currentCaptureElapsed)
+                return nil
+            }
         } else if let segmentedCapture {
             do {
                 let completed = try await segmentedCapture.stop()
@@ -258,7 +286,8 @@ final class RecordingEngine: NSObject {
         recordingSessionID = nil
         state = .idle
         let timeline = (try? RecordingRecoveryManager.recoverSession(at: url, sessionID: sessionID).timeline)
-        let draft = RecordingDraft(url: url, duration: duration, createdAt: startedAt, timeline: timeline, sessionID: sessionID)
+        let draft = RecordingDraft(url: url, duration: duration, createdAt: startedAt, timeline: timeline, sessionID: sessionID,
+            timeZoneIdentifier: RecordingRecoveryManager.captureTimeZoneIdentifier)
         elapsed = 0
         inputLevel = 0
         audioSession.deactivateAfterRecording()
@@ -273,6 +302,9 @@ final class RecordingEngine: NSObject {
     }
 
     func recoverAfterLaunch() {
+        // Não varrer/finalizar arquivos ainda usados por este processo nem
+        // transformar uma captura interrompida em ociosa/nova.
+        guard state.allowsLaunchRecovery, !isStopping else { return }
         recoverableDraft = RecordingRecoveryManager.recoverableDraft()
         // Um processo novo não pode se reconectar com segurança a um
         // AVAudioRecorder anterior. A atividade antiga deve ser encerrada e o
@@ -280,7 +312,6 @@ final class RecordingEngine: NSObject {
         if state == .idle {
             liveActivity.reconcileOrphanedActivities()
         }
-        if case .interrupted = state { state = .idle }
     }
 
     func markSaved(_ draft: RecordingDraft) {
@@ -288,7 +319,23 @@ final class RecordingEngine: NSObject {
         recoverableDraft = nil
     }
 
+    func prepareRecoveredDraft(_ draft: RecordingDraft) async throws -> RecordingDraft {
+        guard !isStopping else { throw RecordingError.couldNotStart }
+        isStopping = true
+        defer { isStopping = false }
+        guard M4AContinuationManifest.contains(draft.url) else { return draft }
+        let completed = try await M4AContinuationAssembly.assemble(draft.url)
+        try RecordingRecoveryManager.saveJournal(for: completed.url, createdAt: draft.createdAt,
+            sessionID: draft.sessionID, phase: .paused, elapsed: completed.duration, lifecycleEvent: "partsRecovered",
+            timeZoneIdentifier: draft.timeZoneIdentifier)
+        return RecordingDraft(url: completed.url, duration: completed.duration, createdAt: draft.createdAt, sessionID: draft.sessionID,
+            timeZoneIdentifier: draft.timeZoneIdentifier)
+    }
+
     func discard(_ draft: RecordingDraft) {
+        if draft.url.pathExtension == "m4a" {
+            try? FileManager.default.removeItem(at: draft.url.appendingPathExtension("parts"))
+        }
         try? FileManager.default.removeItem(at: draft.url)
         RecordingRecoveryManager.clearJournal(matching: draft.url)
         recoverableDraft = nil
@@ -310,6 +357,10 @@ final class RecordingEngine: NSObject {
 
     func returnedToForeground() {
         guard state == .recording else { return }
+        if let recorder, !recorder.isRecording, !isStopping {
+            handleSessionEvent(.becameInactive)
+            return
+        }
         statusNotice = nil
         captureBenchmark.recordEvent("returnedToForeground", route: .current())
         RecordingRecoveryManager.checkpoint(
@@ -330,6 +381,11 @@ final class RecordingEngine: NSObject {
 
     private func updateElapsed() {
         guard recorder != nil || segmentedCapture != nil else { return }
+        guard !isStopping else { return }
+        if state == .recording, let recorder, !recorder.isRecording {
+            handleSessionEvent(.becameInactive)
+            return
+        }
         recorder?.updateMeters()
         elapsed = currentCaptureElapsed
         inputLevel = recorder.map { Self.normalizedLevel(fromDecibels: $0.averagePower(forChannel: 0)) }
@@ -454,9 +510,25 @@ final class RecordingEngine: NSObject {
 }
 
 extension RecordingEngine: AVAudioRecorderDelegate {
+    nonisolated func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder, successfully flag: Bool) {
+        let identity = ObjectIdentifier(recorder)
+        Task { @MainActor [weak self] in
+            guard let self, !self.isStopping, self.state == .recording,
+                  self.recorder?.activeRecorderID == identity else { return }
+            self.handleSessionEvent(.becameInactive)
+            self.statusNotice = "O sistema interrompeu o microfone. A mesma reunião e os trechos anteriores foram preservados; toque em Retomar."
+        }
+    }
     nonisolated func audioRecorderEncodeErrorDidOccur(_ recorder: AVAudioRecorder, error: Error?) {
         guard let error else { return }
-        Task { @MainActor [weak self] in self?.fail(error.localizedDescription) }
+        let identity = ObjectIdentifier(recorder)
+        Task { @MainActor [weak self] in
+            guard let self, self.recorder?.activeRecorderID == identity else { return }
+            self.pause(reason: "Falha do encoder")
+            self.state = .interrupted
+            self.statusNotice = "O microfone foi interrompido. Os trechos anteriores estão preservados; toque em Retomar."
+            self.lastError = error.localizedDescription
+        }
     }
 }
 
@@ -471,6 +543,7 @@ final class AudioPlaybackEngine: NSObject {
     private var timer: Timer?
     private var preparedAudio: SegmentedAudioMaterializer.PreparedAudio?
     private var sourceURL: URL?
+    private var ownsAudioSession = false
 
     func toggle(audio: AudioAssetDescriptor) {
         switch state {
@@ -518,12 +591,19 @@ final class AudioPlaybackEngine: NSObject {
     }
 
     func stop() {
+        // Fechar um detalhe sem player não é uma operação de áudio. E uma
+        // captura que assumiu a sessão tem precedência sobre o player antigo.
+        let releaseSession = PlaybackSessionReleasePolicy.shouldRelease(
+            ownsPlayer: ownsAudioSession, captureActive: RecordingRecoveryManager.hasActiveCapture)
+        ownsAudioSession = false
         player?.stop()
         player = nil
         if let preparedAudio { SegmentedAudioMaterializer.removeIfNeeded(preparedAudio) }
         preparedAudio = nil
         sourceURL = nil
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if releaseSession {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
         timer?.invalidate()
         elapsed = 0
         state = .idle
@@ -535,6 +615,7 @@ final class AudioPlaybackEngine: NSObject {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playback, mode: .default)
         try session.setActive(true)
+        ownsAudioSession = true
         let prepared = try SegmentedAudioMaterializer.prepare(audio)
         preparedAudio = prepared
         sourceURL = audio.url

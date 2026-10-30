@@ -11,3 +11,6 @@ CaptureBenchmarks/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+
+# Local builds, dependency evaluation and temporary diagnostics
+build/

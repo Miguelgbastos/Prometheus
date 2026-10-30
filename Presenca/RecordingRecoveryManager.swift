@@ -17,6 +17,7 @@ enum RecordingRecoveryManager {
         let phase: CapturePhase?
         let elapsed: TimeInterval?
         let lastLifecycleEvent: String?
+        let timeZoneIdentifier: String?
     }
 
     static func saveJournal(
@@ -25,7 +26,8 @@ enum RecordingRecoveryManager {
         sessionID: UUID? = nil,
         phase: CapturePhase? = nil,
         elapsed: TimeInterval? = nil,
-        lifecycleEvent: String? = nil
+        lifecycleEvent: String? = nil,
+        timeZoneIdentifier: String? = TimeZone.current.identifier
     ) throws {
         guard let journalURL else { throw RecordingError.couldNotCreateRecoveryJournal }
         let journal = Journal(
@@ -34,7 +36,8 @@ enum RecordingRecoveryManager {
             sessionID: sessionID,
             phase: phase,
             elapsed: elapsed,
-            lastLifecycleEvent: lifecycleEvent
+            lastLifecycleEvent: lifecycleEvent,
+            timeZoneIdentifier: timeZoneIdentifier
         )
         try JSONEncoder().encode(journal).write(to: journalURL, options: .atomic)
     }
@@ -54,7 +57,8 @@ enum RecordingRecoveryManager {
             sessionID: journal.sessionID,
             phase: phase,
             elapsed: max(0, elapsed),
-            lifecycleEvent: lifecycleEvent
+            lifecycleEvent: lifecycleEvent,
+            timeZoneIdentifier: journal.timeZoneIdentifier
         )
     }
 
@@ -66,6 +70,11 @@ enum RecordingRecoveryManager {
             clearJournal()
             return nil
         }
+        if M4AContinuationManifest.contains(journal.url),
+           let manifest = try? M4AContinuationManifest.read(journal.url) {
+            return RecordingDraft(url: journal.url, duration: manifest.measuredDuration(in: journal.url),
+                createdAt: journal.createdAt, sessionID: manifest.sessionID, timeZoneIdentifier: journal.timeZoneIdentifier)
+        }
         if let sessionID = journal.sessionID,
            let result = try? recoverSession(at: journal.url, sessionID: sessionID) {
             return RecordingDraft(
@@ -73,7 +82,7 @@ enum RecordingRecoveryManager {
                 duration: result.timeline.duration,
                 createdAt: journal.createdAt,
                 timeline: result.timeline,
-                sessionID: journal.sessionID ?? UUID()
+                sessionID: journal.sessionID ?? UUID(), timeZoneIdentifier: journal.timeZoneIdentifier
             )
         }
         guard !journal.url.hasDirectoryPath,
@@ -85,7 +94,7 @@ enum RecordingRecoveryManager {
             url: journal.url,
             duration: duration,
             createdAt: journal.createdAt,
-            sessionID: journal.sessionID ?? UUID()
+            sessionID: journal.sessionID ?? UUID(), timeZoneIdentifier: journal.timeZoneIdentifier
         )
     }
 
@@ -95,6 +104,7 @@ enum RecordingRecoveryManager {
         guard let journal = currentJournal() else { return false }
         return FileManager.default.fileExists(atPath: journal.url.path)
     }
+    static var captureTimeZoneIdentifier: String? { currentJournal()?.timeZoneIdentifier }
 
     static func clearJournal(matching url: URL? = nil) {
         guard let journalURL else { return }

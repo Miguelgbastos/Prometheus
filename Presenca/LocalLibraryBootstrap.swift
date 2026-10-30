@@ -16,29 +16,36 @@ final class LocalLibraryBootstrap {
         case unavailable
     }
 
-    private(set) var modelContainer: ModelContainer
+    private(set) var modelContainer: ModelContainer?
     private(set) var state: State = .awaitingDeviceUnlock
     private(set) var unavailableMessage: String?
     private(set) var revision = 0
     private var backgroundProcessingConfigured = false
 
-    init() {
-        modelContainer = Self.makeInMemoryContainer()
+    private let protectedDataAvailable: @MainActor () -> Bool
+    private let persistentFactory: @MainActor () throws -> ModelContainer
+
+    init(protectedDataAvailable: @escaping @MainActor () -> Bool = { UIApplication.shared.isProtectedDataAvailable },
+         persistentFactory: (@MainActor () throws -> ModelContainer)? = nil) {
+        self.protectedDataAvailable = protectedDataAvailable
+        self.persistentFactory = persistentFactory ?? { try Self.makePersistentContainer() }
+        // Nenhum container temporário é necessário para a tela de erro ou
+        // desbloqueio. Falha de schema também pode ser recuperada sem trap.
         refreshPersistentStore()
     }
 
-    var isReady: Bool { state == .ready }
+    var isReady: Bool { state == .ready && modelContainer != nil }
 
     func refreshPersistentStore() {
         guard state != .ready else { return }
-        guard UIApplication.shared.isProtectedDataAvailable else {
+        guard protectedDataAvailable() else {
             state = .awaitingDeviceUnlock
             unavailableMessage = nil
             return
         }
 
         do {
-            modelContainer = try Self.makePersistentContainer()
+            modelContainer = try persistentFactory()
             state = .ready
             unavailableMessage = nil
             revision &+= 1
@@ -52,7 +59,7 @@ final class LocalLibraryBootstrap {
     }
 
     func configureBackgroundProcessing(coordinator: ProcessingCoordinator) {
-        guard isReady, !AppRuntime.isRunningTests else { return }
+        guard isReady, let modelContainer, !AppRuntime.isRunningTests else { return }
         if let exportsRoot = try? MeetingExportMaintenance.defaultExportsRoot() {
             _ = MeetingExportMaintenance.cleanupExpiredCopies(in: exportsRoot)
         }
@@ -68,23 +75,18 @@ final class LocalLibraryBootstrap {
     }
 
     private static func makePersistentContainer() throws -> ModelContainer {
-        try ModelContainer(
-            for: Recording.self,
-            AudioAsset.self,
-            Transcript.self,
-            TranscriptSegment.self,
-            Speaker.self,
-            MeetingAnalysis.self,
-            AnalysisItem.self,
-            ProcessingJob.self,
-            ProcessingResult.self
-        )
-    }
-
-    private static func makeInMemoryContainer() -> ModelContainer {
-        // Uma falha de container em memória não é recuperável e indicaria um
-        // erro de programação/schema, não um problema de proteção de dados.
-        try! ModelContainer(
+        // A biblioteca atual ainda usa constraints locais (`.unique`) e
+        // relacionamentos que não são compatíveis com a sincronização
+        // automática do SwiftData/CloudKit. Mesmo após habilitarmos o
+        // container iCloud para transferir reuniões e áudio, este índice fica
+        // explicitamente local até a migração de schema ser feita.
+        //
+        // O sync integral é implementado por uma camada CloudKit própria,
+        // que transfere um envelope versionado e os artefatos imutáveis de
+        // áudio. Assim, um caminho do sandbox de um iPhone nunca vira uma
+        // referência usada pelo Mac.
+        let configuration = ModelConfiguration(cloudKitDatabase: .none)
+        return try ModelContainer(
             for: Recording.self,
             AudioAsset.self,
             Transcript.self,
@@ -94,9 +96,11 @@ final class LocalLibraryBootstrap {
             AnalysisItem.self,
             ProcessingJob.self,
             ProcessingResult.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+            configurations: configuration
         )
     }
+
+
 }
 
 struct PrometheusRootView: View {
@@ -106,8 +110,9 @@ struct PrometheusRootView: View {
 
     var body: some View {
         Group {
-            if library.isReady {
-                ContentView()
+            if library.isReady, let container = library.modelContainer {
+                LocalLibraryContextScope(container: container) { ContentView() }
+                    .id(library.revision)
             } else {
                 VStack(spacing: 18) {
                     ContentUnavailableView(
@@ -155,5 +160,17 @@ struct PrometheusRootView: View {
     private func refreshIfPossible() {
         library.refreshPersistentStore()
         library.configureBackgroundProcessing(coordinator: processing)
+    }
+}
+
+/// O proprietário acompanha toda a subárvore e suas tarefas. Não transporta
+/// um ModelContext sozinho de uma Scene temporária para a biblioteca final.
+struct LocalLibraryContextScope<Content: View>: View {
+    let container: ModelContainer
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        content()
+            .modelContainer(container)
+            .environment(\.modelContext, container.mainContext)
     }
 }

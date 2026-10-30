@@ -94,12 +94,24 @@ final class Recording {
     var notes: String
     var detectedLanguageIdentifier: String?
     var activeResultID: UUID?
+    /// Escolha local de leitura/exportação, independente da origem oficial
+    /// enviada ao Mac e de activeResultID. Opcional para migrar bancos antigos.
+    var preferredTranscriptChoiceData: Data?
+    /// Envelope de origem do Mac. Nunca é republicado como captura do iPhone.
+    /// Opcional para migração; não contém paths nem perfis acústicos.
+    var cloudSourceEnvelopeData: Data?
+    /// Baseline e conflitos de título/notas, salvos atomicamente com os campos.
+    var cloudMetadataStateData: Data?
     var createdByDeviceID: UUID?
     var expectedSpeakerCount: Int?
+    /// Última alteração de nomes recebida do companion Mac. Evita que o mesmo
+    /// registro remoto sobrescreva uma edição local posterior ao reabrir o app.
+    var lastCloudSpeakerEditID: UUID?
     /// Identifica a sessão física que originou o áudio. O valor é opcional
     /// para migrar com segurança as gravações já existentes, mas torna o
     /// salvamento de um rascunho recuperado idempotente nas novas capturas.
     var captureSessionID: UUID?
+    var captureTimeZoneIdentifier: String?
     @Relationship(deleteRule: .cascade, inverse: \AudioAsset.recording) var audioAsset: AudioAsset?
     @Relationship(deleteRule: .cascade, inverse: \ProcessingJob.recording) var processingJobs: [ProcessingJob]
     @Relationship(deleteRule: .cascade, inverse: \Transcript.recording) var transcripts: [Transcript]
@@ -126,9 +138,13 @@ final class Recording {
         self.notes = ""
         self.detectedLanguageIdentifier = nil
         self.activeResultID = nil
+        self.preferredTranscriptChoiceData = nil
+        self.cloudSourceEnvelopeData = nil
         self.createdByDeviceID = createdByDeviceID
         self.expectedSpeakerCount = nil
+        self.lastCloudSpeakerEditID = nil
         self.captureSessionID = captureSessionID
+        self.captureTimeZoneIdentifier = TimeZone.current.identifier
         self.audioAsset = nil
         self.processingJobs = []
         self.transcripts = []
@@ -214,12 +230,22 @@ final class Speaker {
     @Attribute(.unique) var id: UUID
     var displayName: String
     var localLabel: String
+    /// Marca correções feitas pelo usuário na atribuição de trechos. Isso é
+    /// distinto do nome: o usuário pode corrigir uma mistura e preferir não
+    /// nomear o grupo naquele momento.
+    var manuallyAdjusted: Bool = false
     var recording: Recording?
 
-    init(id: UUID = UUID(), displayName: String = "", localLabel: String) {
+    init(
+        id: UUID = UUID(),
+        displayName: String = "",
+        localLabel: String,
+        manuallyAdjusted: Bool = false
+    ) {
         self.id = id
         self.displayName = displayName
         self.localLabel = localLabel
+        self.manuallyAdjusted = manuallyAdjusted
     }
 }
 
@@ -244,20 +270,6 @@ final class MeetingAnalysis {
     }
 }
 
-enum AnalysisItemKind: String, Codable, Sendable, CaseIterable {
-    case keyPoint, topic, decision, actionItem, followUp
-
-    var title: String {
-        switch self {
-        case .keyPoint: "Pontos principais"
-        case .topic: "Tópicos"
-        case .decision: "Decisões"
-        case .actionItem: "Tarefas"
-        case .followUp: "Follow-ups"
-        }
-    }
-}
-
 @Model
 final class AnalysisItem {
     @Attribute(.unique) var id: UUID
@@ -266,6 +278,7 @@ final class AnalysisItem {
     var sourceTimestamp: TimeInterval?
     var assignee: String?
     var dueDate: Date?
+    var organizerData: Data?
     var analysis: MeetingAnalysis?
 
     init(kind: AnalysisItemKind, text: String, sourceTimestamp: TimeInterval? = nil, assignee: String? = nil, dueDate: Date? = nil) {
@@ -278,6 +291,15 @@ final class AnalysisItem {
     }
 
     var kind: AnalysisItemKind { AnalysisItemKind(rawValue: kindRaw) ?? .keyPoint }
+    var organizerMetadata: MeetingOrganizerMetadata? {
+        guard let organizerData else { return nil }
+        guard organizerData.count <= 32_768,
+              let value = try? JSONDecoder.prometheusCloudDecoder.decode(MeetingOrganizerMetadata.self, from: organizerData),
+              value.isValid else {
+            return .init(intent: .none, quote: "", dateText: nil, startTimeText: nil, endTimeText: nil, location: nil, context: nil)
+        }
+        return value
+    }
 }
 
 @Model
@@ -358,6 +380,9 @@ final class ProcessingResult {
     /// Resultado inicial/refinado só é válido para a transcrição que o gerou.
     var sourceTranscriptID: UUID?
     var job: ProcessingJob?
+    /// Versão alternativa recebida do Mac. Não participa da seleção da
+    /// transcrição oficial nem altera os grupos de falantes do iPhone.
+    @Attribute(.externalStorage) var macTranscriptionData: Data?
 
     init(kind: ResultKind, transcript: String = "", summary: String = "", profile: ProcessingProfile = .balanced) {
         self.id = UUID()
@@ -372,6 +397,12 @@ final class ProcessingResult {
         self.diarizationEngineVersion = nil
         self.intelligenceEngineVersion = nil
         self.sourceTranscriptID = nil
+        self.macTranscriptionData = nil
+    }
+
+    @MainActor var macTranscription: CloudMacTranscription? {
+        guard let macTranscriptionData else { return nil }
+        return MeetingMacPayloadCache.decode(macTranscriptionData, id: id)
     }
 
     var kind: ResultKind { ResultKind(rawValue: kindRaw) ?? .initial }
@@ -388,19 +419,22 @@ struct RecordingDraft: Equatable {
     /// O mesmo identificador acompanha a recuperação para que um único áudio
     /// nunca gere duas reuniões se a interface for reconstruída pelo sistema.
     let sessionID: UUID
+    let timeZoneIdentifier: String?
 
     init(
         url: URL,
         duration: TimeInterval,
         createdAt: Date,
         timeline: AudioTimeline? = nil,
-        sessionID: UUID = UUID()
+        sessionID: UUID = UUID(),
+        timeZoneIdentifier: String? = nil
     ) {
         self.url = url
         self.duration = duration
         self.createdAt = createdAt
         self.timeline = timeline
         self.sessionID = sessionID
+        self.timeZoneIdentifier = timeZoneIdentifier
     }
 
     var isSegmentedCapture: Bool { timeline != nil }

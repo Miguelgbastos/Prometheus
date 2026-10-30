@@ -9,7 +9,7 @@ nonisolated struct MeetingAnalysisEvaluation: Equatable, Sendable {
     let discardedItemCount: Int
 
     var hasUsableSummary: Bool {
-        !draft.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        MeetingSummaryQualityPolicy.isUsable(draft.summary)
     }
 }
 
@@ -44,7 +44,14 @@ nonisolated enum MeetingAnalysisQualityPolicy {
                 continue
             }
 
-            let key = "\(item.kind.rawValue)\u{0}\(normalized(text))"
+            // A mesma ação pode existir para pessoas/prazos diferentes.
+            // A reconciliação semântica já ocorre no motor com evidência;
+            // esta barreira só remove duplicatas estruturais exatas.
+            let key = [item.kind.rawValue, normalized(text), String(timestamp ?? -1),
+                normalized(item.assignee ?? ""), item.organizer?.intent.rawValue ?? "",
+                normalized(item.organizer?.dateText ?? ""), normalized(item.organizer?.startTimeText ?? ""),
+                normalized(item.organizer?.endTimeText ?? ""), normalized(item.organizer?.location ?? "")]
+                .joined(separator: "\u{0}")
             guard seenItems.insert(key).inserted else {
                 discardedItemCount += 1
                 continue
@@ -54,7 +61,9 @@ nonisolated enum MeetingAnalysisQualityPolicy {
                 MeetingAnalysisItemDraft(
                     kind: item.kind,
                     text: text,
-                    sourceTimestamp: timestamp
+                    sourceTimestamp: timestamp,
+                    assignee: item.assignee,
+                    organizer: item.organizer
                 )
             )
         }

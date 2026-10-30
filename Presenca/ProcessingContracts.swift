@@ -18,7 +18,7 @@ protocol DiarizationProvider: Sendable {
     func diarize(audio: AudioAssetDescriptor) async throws -> DiarizationDraft
 }
 
-protocol IntelligenceProvider: Sendable {
+nonisolated protocol IntelligenceProvider: Sendable {
     func analyze(transcript: TranscriptDraft, profile: ProcessingProfile) async throws -> MeetingAnalysisDraft
 }
 
@@ -34,6 +34,7 @@ nonisolated struct TranscriptDraft: Sendable, Equatable {
     let engineVersion: String
     let text: String
     let segments: [TranscriptSegmentDraft]
+    var analysisContext: MeetingAnalysisContext? = nil
 }
 
 nonisolated struct TranscriptSegmentDraft: Sendable, Equatable, Codable {
@@ -64,4 +65,6 @@ nonisolated struct MeetingAnalysisItemDraft: Sendable, Equatable {
     let kind: AnalysisItemKind
     let text: String
     let sourceTimestamp: TimeInterval?
+    var assignee: String? = nil
+    var organizer: MeetingOrganizerMetadata? = nil
 }

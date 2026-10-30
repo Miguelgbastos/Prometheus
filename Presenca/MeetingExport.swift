@@ -150,11 +150,14 @@ nonisolated struct MeetingExportSnapshot: Sendable, Codable {
     let notes: String
     let summary: String?
     let analysisItems: [AnalysisItem]
+    var transcriptOrigin: String? = nil
+    var transcriptID: UUID? = nil
 
     @MainActor
     static func make(from recording: Recording) -> MeetingExportSnapshot {
-        let transcript = recording.transcripts.max { $0.createdAt < $1.createdAt }
-        let speakers = Dictionary(uniqueKeysWithValues: recording.speakers.map { speaker in
+        let reading = MeetingVersionSelection.resolve(recording)
+        let transcript = reading.transcript
+        let speakers = Dictionary(uniqueKeysWithValues: reading.speakers.map { speaker in
             (speaker.id, speaker.displayName.isEmpty ? speaker.localLabel : speaker.displayName)
         })
         let segments = (transcript?.segments ?? [])
@@ -167,17 +170,10 @@ nonisolated struct MeetingExportSnapshot: Sendable, Codable {
                     speaker: $0.speakerID.flatMap { speakers[$0] }
                 )
             }
-        // Um resumo só é exportável com a mesma versão da transcrição que
-        // acompanha o arquivo. Isso impede que um reprocessamento deixe uma
-        // análise antiga parecendo evidência do texto atual.
-        let analysis = transcript.flatMap { transcript in
-            recording.analyses
-                .filter { $0.sourceTranscriptID == transcript.id }
-                .max { $0.createdAt < $1.createdAt }
-        }
+        let analysis = reading.analysis
         let items = (analysis?.items ?? []).map {
             AnalysisItem(
-                kind: $0.kind.title,
+                kind: (AnalysisItemKind(rawValue: $0.kind) ?? .keyPoint).title,
                 text: $0.text,
                 sourceTimestamp: $0.sourceTimestamp,
                 assignee: $0.assignee,
@@ -195,7 +191,9 @@ nonisolated struct MeetingExportSnapshot: Sendable, Codable {
             transcriptSegments: segments,
             notes: recording.notes,
             summary: analysis?.summary,
-            analysisItems: items
+            analysisItems: items,
+            transcriptOrigin: reading.originTitle,
+            transcriptID: transcript?.id
         )
     }
 }
@@ -248,6 +246,7 @@ actor MeetingExportBuilder {
         var sections = ["# \(snapshot.title)", ""]
         sections.append("- Data: \(snapshot.createdAt.formatted(date: .long, time: .shortened))")
         sections.append("- Duração: \(timeString(snapshot.duration))")
+        if let origin = snapshot.transcriptOrigin { sections.append("- Versão principal neste iPhone: \(origin)") }
         if let language = snapshot.transcriptLanguageIdentifier {
             sections.append("- Idioma da transcrição: \(language)")
         }

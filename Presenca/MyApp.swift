@@ -12,6 +12,7 @@ struct PrometheusApp: App {
     @State private var processing: ProcessingCoordinator
     @State private var recordingEngine: RecordingEngine
     @State private var library: LocalLibraryBootstrap
+    @State private var cloudSync: CloudRecordingSyncCoordinator
 
     init() {
         let coordinator = ProcessingCoordinator()
@@ -19,6 +20,7 @@ struct PrometheusApp: App {
         _recordingEngine = State(initialValue: RecordingEngine())
         let localLibrary = LocalLibraryBootstrap()
         _library = State(initialValue: localLibrary)
+        _cloudSync = State(initialValue: CloudRecordingSyncCoordinator(isProcessing: { coordinator.isProcessingRecording($0) }))
         // Em um launch normal isso ainda ocorre no bootstrap do app. Se o
         // iPhone acabou de reiniciar e os dados estiverem protegidos, a raiz
         // tentará novamente após o primeiro desbloqueio, sem fatalError.
@@ -31,7 +33,7 @@ struct PrometheusApp: App {
                 .environment(processing)
                 .environment(recordingEngine)
                 .environment(library)
+                .environment(cloudSync)
         }
-        .modelContainer(library.modelContainer)
     }
 }

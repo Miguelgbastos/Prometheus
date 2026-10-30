@@ -137,14 +137,17 @@ actor AppleSpeechTranscriptionProvider: TranscriptionProvider {
         checkpoint: TranscriptionCheckpoint?,
         progress: @escaping @Sendable (Double, String) async -> Void,
         checkpointUpdated: @escaping @Sendable (TranscriptionCheckpoint) async throws -> Void,
-        liveResult: @escaping @Sendable (RecognizedAudioChunk) async -> Void = { _ in }
+        liveResult: @escaping @Sendable (RecognizedAudioChunk) async -> Void = { _ in },
+        stageUpdated: @escaping @Sendable (ProcessingStepProgress.Stage) async -> Void = { _ in }
     ) async throws -> TranscriptDraft {
+        await stageUpdated(.preparing)
         await progress(0, "Preparando áudio local")
         let resolvedLocale = try await resolvedLocale(requested: locale, progress: progress)
 
         guard await speechAuthorization() == .authorized else { throw TranscriptionError.authorizationDenied }
 
         await progress(0, "Modelo local pronto")
+        await stageUpdated(.transcription)
         let output = try await engine.transcribe(
             audio: audio,
             locale: resolvedLocale,
@@ -344,18 +347,13 @@ actor SpeechAnalyzerChunkRecognizer: SpeechChunkRecognizing {
             var segments: [TranscriptSegmentDraft] = []
             for try await result in transcriber.results where result.isFinal {
                 let text = String(result.text.characters)
-                let start = result.range.start.seconds
-                let end = start + result.range.duration.seconds
+                let end = result.range.start.seconds + result.range.duration.seconds
                 textParts.append(text)
-                segments.append(
-                    TranscriptSegmentDraft(
-                        startTime: start,
-                        endTime: end,
-                        text: text,
-                        speakerID: nil,
-                        confidence: nil
-                    )
-                )
+                segments.append(contentsOf: SpeechTimedTextSegmentation.segments(
+                    from: result.text, fallbackRange: result.range).map {
+                    TranscriptSegmentDraft(startTime: $0.startTime, endTime: $0.endTime,
+                        text: $0.text, speakerID: nil, confidence: $0.confidence)
+                })
                 await progress(
                     end,
                     RecognizedAudioChunk(

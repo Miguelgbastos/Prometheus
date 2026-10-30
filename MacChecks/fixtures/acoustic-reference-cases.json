@@ -1,0 +1,50 @@
+[
+  {
+    "caseID": "four-correct",
+    "durationSeconds": 8,
+    "reference": [{"speakerID":"A","start":0,"end":2},{"speakerID":"B","start":2,"end":4},{"speakerID":"C","start":4,"end":6},{"speakerID":"D","start":6,"end":8}],
+    "predicted": [{"speakerID":"x","start":0,"end":2},{"speakerID":"y","start":2,"end":4},{"speakerID":"z","start":4,"end":6},{"speakerID":"w","start":6,"end":8}],
+    "predictedToReference": {"x":"A","y":"B","z":"C","w":"D"},
+    "expected": {"referenceSpeakerCount":4,"predictedSpeakerCount":4,"referenceSingleSpeakerSeconds":8,"correctSeconds":8,"confusionSeconds":0,"unassignedSeconds":0,"predictedOverlapSeconds":0}
+  },
+  {
+    "caseID": "four-clusters-but-all-confused",
+    "durationSeconds": 8,
+    "reference": [{"speakerID":"A","start":0,"end":2},{"speakerID":"B","start":2,"end":4},{"speakerID":"C","start":4,"end":6},{"speakerID":"D","start":6,"end":8}],
+    "predicted": [{"speakerID":"y","start":0,"end":2},{"speakerID":"x","start":2,"end":4},{"speakerID":"w","start":4,"end":6},{"speakerID":"z","start":6,"end":8}],
+    "predictedToReference": {"x":"A","y":"B","z":"C","w":"D"},
+    "expected": {"referenceSpeakerCount":4,"predictedSpeakerCount":4,"referenceSingleSpeakerSeconds":8,"correctSeconds":0,"confusionSeconds":8,"unassignedSeconds":0,"predictedOverlapSeconds":0}
+  },
+  {
+    "caseID": "overlap-silence-and-abstention",
+    "durationSeconds": 10,
+    "reference": [{"speakerID":"A","start":0,"end":4},{"speakerID":"B","start":3,"end":6},{"speakerID":"A","start":8,"end":10}],
+    "predicted": [{"speakerID":"x","start":0,"end":1},{"speakerID":"unknown","start":1,"end":2},{"speakerID":"y","start":2,"end":3},{"speakerID":"x","start":4,"end":6},{"speakerID":"y","start":5,"end":6},{"speakerID":"x","start":9,"end":10}],
+    "predictedToReference": {"x":"A","y":"B"},
+    "expected": {"referenceSingleSpeakerSeconds":7,"referenceOverlapExcludedSeconds":1,"noReferenceSpeechExcludedSeconds":2,"correctSeconds":2,"confusionSeconds":2,"unassignedSeconds":2,"unknownMappingSeconds":1,"predictedOverlapSeconds":1}
+  },
+  {
+    "caseID": "duplicate-intervals-are-not-overlap",
+    "durationSeconds": 4,
+    "reference": [{"speakerID":"A","start":0,"end":4},{"speakerID":"A","start":1,"end":2}],
+    "predicted": [{"speakerID":"x","start":0,"end":4},{"speakerID":"x","start":1,"end":3}],
+    "predictedToReference": {"x":"A"},
+    "expected": {"referenceSpeakerCount":1,"predictedSpeakerCount":1,"referenceSingleSpeakerSeconds":4,"correctSeconds":4,"referenceOverlapExcludedSeconds":0,"predictedOverlapSeconds":0}
+  },
+  {
+    "caseID": "mapping-target-not-in-reference-is-abstention",
+    "durationSeconds": 2,
+    "reference": [{"speakerID":"A","start":0,"end":2}],
+    "predicted": [{"speakerID":"x","start":0,"end":2}],
+    "predictedToReference": {"x":"not-a-reference-label"},
+    "expected": {"referenceSingleSpeakerSeconds":2,"correctSeconds":0,"confusionSeconds":0,"unassignedSeconds":2,"unknownMappingSeconds":2,"predictedOverlapSeconds":0}
+  },
+  {
+    "caseID": "unknown-mapping-overlap-is-abstention",
+    "durationSeconds": 2,
+    "reference": [{"speakerID":"A","start":0,"end":2}],
+    "predicted": [{"speakerID":"x","start":0,"end":2},{"speakerID":"unknown","start":0,"end":2}],
+    "predictedToReference": {"x":"A"},
+    "expected": {"referenceSingleSpeakerSeconds":2,"correctSeconds":0,"confusionSeconds":0,"unassignedSeconds":2,"unknownMappingSeconds":2,"predictedOverlapSeconds":0}
+  }
+]

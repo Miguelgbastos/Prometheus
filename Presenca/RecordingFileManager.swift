@@ -116,6 +116,8 @@ enum RecordingFileManager {
     /// É seguro reexecutar e só atualiza metadados locais, sem tocar no áudio.
     @discardableResult
     static func reconcileDuration(for recording: Recording, in modelContext: ModelContext) -> Bool {
+        // O vínculo da versão recebida usa a duração imutável da origem.
+        guard recording.cloudSourceEnvelopeData == nil else { return false }
         guard let measured = duration(of: resolvedURL(for: recording.originalAudioPath)) else {
             return false
         }
@@ -160,7 +162,7 @@ enum RecordingFileManager {
         .reduce(0, +)
     }
 
-    static func checksum(of url: URL) -> String? {
+    nonisolated static func checksum(of url: URL) -> String? {
         guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }

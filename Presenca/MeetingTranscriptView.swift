@@ -24,7 +24,7 @@ struct MeetingTranscriptView: View {
                 startTime: $0.startTime,
                 endTime: $0.endTime,
                 text: $0.text,
-                speakerName: $0.speakerID.flatMap { names[$0] }
+                speakerName: $0.speakerID.flatMap { names[$0] }, speakerID: $0.speakerID
             )
         }
     }
@@ -96,6 +96,7 @@ struct FlowingTranscriptView: View {
     ) -> Bool {
         guard paragraphs[index].speakerName != nil else { return false }
         guard index > 0 else { return true }
-        return paragraphs[index - 1].speakerName != paragraphs[index].speakerName
+        return paragraphs[index - 1].speakerID != paragraphs[index].speakerID
+            || paragraphs[index - 1].speakerName != paragraphs[index].speakerName
     }
 }

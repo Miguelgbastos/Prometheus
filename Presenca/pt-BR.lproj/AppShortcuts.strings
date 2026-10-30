@@ -1,0 +1,5 @@
+/* Frases estáticas: nenhum conteúdo da biblioteca é exposto à Siri. */
+"Iniciar gravação no ${applicationName}" = "Iniciar gravação no ${applicationName}";
+"Começar uma gravação no ${applicationName}" = "Começar uma gravação no ${applicationName}";
+"Pausar gravação no ${applicationName}" = "Pausar gravação no ${applicationName}";
+"Retomar gravação no ${applicationName}" = "Retomar gravação no ${applicationName}";

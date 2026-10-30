@@ -8,8 +8,32 @@
 
 /* Begin PBXBuildFile section */
 		000000000000000000000501 /* Presenca/PrometheusRecordingActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000500 /* Presenca/PrometheusRecordingActivityAttributes.swift */; };
-		000000000000000000000541 /* Presenca/StopRecordingLiveActivityIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000540 /* Presenca/StopRecordingLiveActivityIntent.swift */; };
 		000000000000000000000502 /* PrometheusLiveActivity.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 000000000000000000000510 /* PrometheusLiveActivity.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		000000000000000000000541 /* Presenca/StopRecordingLiveActivityIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000540 /* Presenca/StopRecordingLiveActivityIntent.swift */; };
+		AB000000000000000000000011 /* Presenca/OnDeviceDiarization.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB000000000000000000000010 /* Presenca/OnDeviceDiarization.swift */; };
+		AB000000000000000000000012 /* FluidAudio in Frameworks */ = {isa = PBXBuildFile; productRef = FA0000000000000000000002 /* FluidAudio */; };
+		BE00000000000000000000001 /* Presenca/LibraryRestoreTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE00000000000000000000002 /* Presenca/LibraryRestoreTransfer.swift */; };
+		BF00000000000000000000001 /* Presenca/LibraryBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF00000000000000000000002 /* Presenca/LibraryBackup.swift */; };
+		BF00000000000000000000003 /* Presenca/PortableZipWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF00000000000000000000004 /* Presenca/PortableZipWriter.swift */; };
+		BF00000000000000000000005 /* Presenca/LibraryBackupController.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF00000000000000000000006 /* Presenca/LibraryBackupController.swift */; };
+		BF00000000000000000000007 /* Presenca/LibraryBackupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF00000000000000000000008 /* Presenca/LibraryBackupView.swift */; };
+		BF00000000000000000000009 /* Presenca/LibraryBackupInspection.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0000000000000000000000A /* Presenca/LibraryBackupInspection.swift */; };
+		BF0000000000000000000000B /* Presenca/LibraryBackupInspectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0000000000000000000000C /* Presenca/LibraryBackupInspectionView.swift */; };
+		CA00000000000000000000001 /* Presenca/CloudAutomaticProcessing.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA00000000000000000000002 /* Presenca/CloudAutomaticProcessing.swift */; };
+		CA00000000000000000000003 /* Presenca/CloudMacWorkContracts.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA00000000000000000000004 /* Presenca/CloudMacWorkContracts.swift */; };
+		CB00000000000000000000001 /* Presenca/SystemOrganizerIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB00000000000000000000002 /* Presenca/SystemOrganizerIntegration.swift */; };
+		CC00000000000000000000001 /* Presenca/CloudMeetingMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC00000000000000000000002 /* Presenca/CloudMeetingMetadata.swift */; };
+		CC00000000000000000000003 /* Presenca/MeetingMetadataConflictView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC00000000000000000000004 /* Presenca/MeetingMetadataConflictView.swift */; };
+		CE00000000000000000000001 /* Presenca/MeetingAnalysisPrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE00000000000000000000002 /* Presenca/MeetingAnalysisPrompt.swift */; };
+		CF00000000000000000000001 /* Presenca/MeetingOrganizerContracts.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF00000000000000000000002 /* Presenca/MeetingOrganizerContracts.swift */; };
+		CF00000000000000000000003 /* Presenca/CloudOrganizerCreation.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF00000000000000000000004 /* Presenca/CloudOrganizerCreation.swift */; };
+		CF00000000000000000000005 /* Presenca/SpeechTimedTextSegmentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF00000000000000000000006 /* Presenca/SpeechTimedTextSegmentation.swift */; };
+		DA00000000000000000000001 /* Presenca/CloudRecordingDeletion.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA00000000000000000000002 /* Presenca/CloudRecordingDeletion.swift */; };
+		DA00000000000000000000003 /* Presenca/RecordingDeletionAlert.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA00000000000000000000004 /* Presenca/RecordingDeletionAlert.swift */; };
+		DB2700000000000000000001 /* Presenca/RecordingStartButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB2700000000000000000002 /* Presenca/RecordingStartButton.swift */; };
+		DB2800000000000000000001 /* Presenca/ExternalAudioImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB2800000000000000000002 /* Presenca/ExternalAudioImport.swift */; };
+		DB2800000000000000000003 /* Presenca/ExternalAudioImportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB2800000000000000000004 /* Presenca/ExternalAudioImportView.swift */; };
+		EA00000000000000000000001 /* Presenca/RecordingLiveActivityContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA00000000000000000000002 /* Presenca/RecordingLiveActivityContent.swift */; };
 		FA0000000000000000000003 /* FluidAudio in Frameworks */ = {isa = PBXBuildFile; productRef = FA0000000000000000000002 /* FluidAudio */; };
 /* End PBXBuildFile section */
 
@@ -26,7 +50,7 @@
 			containerPortal = 000000000000000000000000 /* Project object */;
 			proxyType = 1;
 			remoteGlobalIDString = 000000000000000100000000;
-			remoteInfo = Presenca;
+			remoteInfo = Prometheus;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -43,11 +67,35 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		000000000000000000000120 /* Presenca.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Presenca.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		000000000000000000000120 /* Prometheus.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Prometheus.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		000000000000000000000500 /* Presenca/PrometheusRecordingActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/PrometheusRecordingActivityAttributes.swift; sourceTree = "<group>"; };
-		000000000000000000000540 /* Presenca/StopRecordingLiveActivityIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/StopRecordingLiveActivityIntent.swift; sourceTree = "<group>"; };
 		000000000000000000000510 /* PrometheusLiveActivity.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PrometheusLiveActivity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		000000000000000000000540 /* Presenca/StopRecordingLiveActivityIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/StopRecordingLiveActivityIntent.swift; sourceTree = "<group>"; };
 		48654E1D30743A5300F85EA6 /* PresencaTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PresencaTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		AB000000000000000000000001 /* Prometheus Mac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Prometheus Mac.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		AB000000000000000000000010 /* Presenca/OnDeviceDiarization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/OnDeviceDiarization.swift; sourceTree = SOURCE_ROOT; };
+		BE00000000000000000000002 /* Presenca/LibraryRestoreTransfer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/LibraryRestoreTransfer.swift; sourceTree = SOURCE_ROOT; };
+		BF00000000000000000000002 /* Presenca/LibraryBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/LibraryBackup.swift; sourceTree = SOURCE_ROOT; };
+		BF00000000000000000000004 /* Presenca/PortableZipWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/PortableZipWriter.swift; sourceTree = SOURCE_ROOT; };
+		BF00000000000000000000006 /* Presenca/LibraryBackupController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/LibraryBackupController.swift; sourceTree = SOURCE_ROOT; };
+		BF00000000000000000000008 /* Presenca/LibraryBackupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/LibraryBackupView.swift; sourceTree = SOURCE_ROOT; };
+		BF0000000000000000000000A /* Presenca/LibraryBackupInspection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/LibraryBackupInspection.swift; sourceTree = SOURCE_ROOT; };
+		BF0000000000000000000000C /* Presenca/LibraryBackupInspectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/LibraryBackupInspectionView.swift; sourceTree = SOURCE_ROOT; };
+		CA00000000000000000000002 /* Presenca/CloudAutomaticProcessing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/CloudAutomaticProcessing.swift; sourceTree = SOURCE_ROOT; };
+		CA00000000000000000000004 /* Presenca/CloudMacWorkContracts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/CloudMacWorkContracts.swift; sourceTree = SOURCE_ROOT; };
+		CB00000000000000000000002 /* Presenca/SystemOrganizerIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/SystemOrganizerIntegration.swift; sourceTree = SOURCE_ROOT; };
+		CC00000000000000000000002 /* Presenca/CloudMeetingMetadata.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/CloudMeetingMetadata.swift; sourceTree = SOURCE_ROOT; };
+		CC00000000000000000000004 /* Presenca/MeetingMetadataConflictView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/MeetingMetadataConflictView.swift; sourceTree = SOURCE_ROOT; };
+		CE00000000000000000000002 /* Presenca/MeetingAnalysisPrompt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/MeetingAnalysisPrompt.swift; sourceTree = SOURCE_ROOT; };
+		CF00000000000000000000002 /* Presenca/MeetingOrganizerContracts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/MeetingOrganizerContracts.swift; sourceTree = SOURCE_ROOT; };
+		CF00000000000000000000004 /* Presenca/CloudOrganizerCreation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/CloudOrganizerCreation.swift; sourceTree = SOURCE_ROOT; };
+		CF00000000000000000000006 /* Presenca/SpeechTimedTextSegmentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/SpeechTimedTextSegmentation.swift; sourceTree = SOURCE_ROOT; };
+		DA00000000000000000000002 /* Presenca/CloudRecordingDeletion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/CloudRecordingDeletion.swift; sourceTree = SOURCE_ROOT; };
+		DA00000000000000000000004 /* Presenca/RecordingDeletionAlert.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/RecordingDeletionAlert.swift; sourceTree = SOURCE_ROOT; };
+		DB2700000000000000000002 /* Presenca/RecordingStartButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/RecordingStartButton.swift; sourceTree = SOURCE_ROOT; };
+		DB2800000000000000000002 /* Presenca/ExternalAudioImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/ExternalAudioImport.swift; sourceTree = SOURCE_ROOT; };
+		DB2800000000000000000004 /* Presenca/ExternalAudioImportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/ExternalAudioImportView.swift; sourceTree = SOURCE_ROOT; };
+		EA00000000000000000000002 /* Presenca/RecordingLiveActivityContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/RecordingLiveActivityContent.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -64,6 +112,11 @@
 		48654E1E30743A5300F85EA6 /* PresencaTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = PresencaTests;
+			sourceTree = "<group>";
+		};
+		AB000000000000000000000002 /* PrometheusMac */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = PrometheusMac;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -85,29 +138,68 @@
 			files = (
 			);
 		};
+		AB000000000000000000000005 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			files = (
+				AB000000000000000000000012 /* FluidAudio in Frameworks */,
+			);
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		000000000000000000000001 = {
 			isa = PBXGroup;
 			children = (
+				AB000000000000000000000002 /* PrometheusMac */,
+				AB000000000000000000000010 /* Presenca/OnDeviceDiarization.swift */,
+				DA00000000000000000000002 /* Presenca/CloudRecordingDeletion.swift */,
+				DA00000000000000000000004 /* Presenca/RecordingDeletionAlert.swift */,
 				000000000000000000000010 /* Presenca */,
 				000000000000000000000520 /* PrometheusLiveActivity */,
 				48654E1E30743A5300F85EA6 /* PresencaTests */,
 				000000000000000000000500 /* Presenca/PrometheusRecordingActivityAttributes.swift */,
 				000000000000000000000540 /* Presenca/StopRecordingLiveActivityIntent.swift */,
+				EA00000000000000000000002 /* Presenca/RecordingLiveActivityContent.swift */,
 				000000000000000000000020 /* Products */,
+				48D003C23088095800A271D6 /* Recovered References */,
 			);
 			sourceTree = "<group>";
 		};
 		000000000000000000000020 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				000000000000000000000120 /* Presenca.app */,
+				AB000000000000000000000001 /* Prometheus Mac.app */,
+				000000000000000000000120 /* Prometheus.app */,
 				000000000000000000000510 /* PrometheusLiveActivity.appex */,
 				48654E1D30743A5300F85EA6 /* PresencaTests.xctest */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		48D003C23088095800A271D6 /* Recovered References */ = {
+			isa = PBXGroup;
+			children = (
+				CF00000000000000000000002 /* Presenca/MeetingOrganizerContracts.swift */,
+				CF00000000000000000000004 /* Presenca/CloudOrganizerCreation.swift */,
+				CF00000000000000000000006 /* Presenca/SpeechTimedTextSegmentation.swift */,
+				BE00000000000000000000002 /* Presenca/LibraryRestoreTransfer.swift */,
+				BF00000000000000000000002 /* Presenca/LibraryBackup.swift */,
+				BF00000000000000000000004 /* Presenca/PortableZipWriter.swift */,
+				BF00000000000000000000006 /* Presenca/LibraryBackupController.swift */,
+				BF00000000000000000000008 /* Presenca/LibraryBackupView.swift */,
+				BF0000000000000000000000A /* Presenca/LibraryBackupInspection.swift */,
+				DB2800000000000000000002 /* Presenca/ExternalAudioImport.swift */,
+				DB2800000000000000000004 /* Presenca/ExternalAudioImportView.swift */,
+				BF0000000000000000000000C /* Presenca/LibraryBackupInspectionView.swift */,
+				CE00000000000000000000002 /* Presenca/MeetingAnalysisPrompt.swift */,
+				CC00000000000000000000004 /* Presenca/MeetingMetadataConflictView.swift */,
+				CC00000000000000000000002 /* Presenca/CloudMeetingMetadata.swift */,
+				CA00000000000000000000002 /* Presenca/CloudAutomaticProcessing.swift */,
+				CA00000000000000000000004 /* Presenca/CloudMacWorkContracts.swift */,
+				DB2700000000000000000002 /* Presenca/RecordingStartButton.swift */,
+				CB00000000000000000000002 /* Presenca/SystemOrganizerIntegration.swift */,
+			);
+			name = "Recovered References";
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -131,9 +223,9 @@
 			productReference = 000000000000000000000510 /* PrometheusLiveActivity.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
-		000000000000000100000000 /* Presenca */ = {
+		000000000000000100000000 /* Prometheus */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 000000000000000110000000 /* Build configuration list for PBXNativeTarget "Presenca" */;
+			buildConfigurationList = 000000000000000110000000 /* Build configuration list for PBXNativeTarget "Prometheus" */;
 			buildPhases = (
 				000000000000000120000000 /* Sources */,
 				000000000000000130000000 /* Frameworks */,
@@ -148,12 +240,12 @@
 			fileSystemSynchronizedGroups = (
 				000000000000000000000010 /* Presenca */,
 			);
+			name = Prometheus;
 			packageProductDependencies = (
 				FA0000000000000000000002 /* FluidAudio */,
 			);
-			name = Presenca;
-			productName = MyApp;
-			productReference = 000000000000000000000120 /* Presenca.app */;
+			productName = Prometheus;
+			productReference = 000000000000000000000120 /* Prometheus.app */;
 			productType = "com.apple.product-type.application";
 		};
 		48654E1C30743A5300F85EA6 /* PresencaTests */ = {
@@ -177,6 +269,27 @@
 			productReference = 48654E1D30743A5300F85EA6 /* PresencaTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		AB000000000000000000000003 /* Prometheus Mac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AB000000000000000000000009 /* Build configuration list for PBXNativeTarget "Prometheus Mac" */;
+			buildPhases = (
+				AB000000000000000000000004 /* Sources */,
+				AB000000000000000000000005 /* Frameworks */,
+				AB000000000000000000000006 /* Resources */,
+			);
+			buildRules = (
+			);
+			fileSystemSynchronizedGroups = (
+				AB000000000000000000000002 /* PrometheusMac */,
+			);
+			name = "Prometheus Mac";
+			packageProductDependencies = (
+				FA0000000000000000000002 /* FluidAudio */,
+			);
+			productName = "Prometheus Mac";
+			productReference = AB000000000000000000000001 /* Prometheus Mac.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -197,6 +310,14 @@
 						CreatedOnToolsVersion = 27.0;
 						TestTargetID = 000000000000000100000000;
 					};
+					AB000000000000000000000003 = {
+						CreatedOnToolsVersion = 27.0;
+						SystemCapabilities = {
+							com.apple.iCloud = {
+								enabled = 1;
+							};
+						};
+					};
 				};
 			};
 			buildConfigurationList = 000000000000000010000000 /* Build configuration list for PBXProject "Presenca" */;
@@ -204,19 +325,22 @@
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				en,
+				"pt-BR",
 				Base,
+				"pt-BR",
 			);
 			mainGroup = 000000000000000000000001;
 			minimizedProjectReferenceProxies = 1;
-			preferredProjectObjectVersion = 90;
-			productRefGroup = 000000000000000000000020 /* Products */;
 			packageReferences = (
 				FA0000000000000000000001 /* XCRemoteSwiftPackageReference "FluidAudio" */,
 			);
+			preferredProjectObjectVersion = 90;
+			productRefGroup = 000000000000000000000020 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				000000000000000100000000 /* Presenca */,
+				000000000000000100000000 /* Prometheus */,
+				AB000000000000000000000003 /* Prometheus Mac */,
 				000000000000000000000530 /* PrometheusLiveActivity */,
 				48654E1C30743A5300F85EA6 /* PresencaTests */,
 			);
@@ -239,6 +363,11 @@
 			files = (
 			);
 		};
+		AB000000000000000000000006 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			files = (
+			);
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -247,6 +376,7 @@
 			files = (
 				000000000000000000000501 /* Presenca/PrometheusRecordingActivityAttributes.swift in Sources */,
 				000000000000000000000541 /* Presenca/StopRecordingLiveActivityIntent.swift in Sources */,
+				EA00000000000000000000001 /* Presenca/RecordingLiveActivityContent.swift in Sources */,
 			);
 		};
 		000000000000000120000000 /* Sources */ = {
@@ -259,6 +389,33 @@
 			files = (
 			);
 		};
+		AB000000000000000000000004 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+				DB2700000000000000000001 /* Presenca/RecordingStartButton.swift in Sources */,
+				CF00000000000000000000001 /* Presenca/MeetingOrganizerContracts.swift in Sources */,
+				CF00000000000000000000003 /* Presenca/CloudOrganizerCreation.swift in Sources */,
+				CF00000000000000000000005 /* Presenca/SpeechTimedTextSegmentation.swift in Sources */,
+				BE00000000000000000000001 /* Presenca/LibraryRestoreTransfer.swift in Sources */,
+				BF00000000000000000000001 /* Presenca/LibraryBackup.swift in Sources */,
+				BF00000000000000000000003 /* Presenca/PortableZipWriter.swift in Sources */,
+				BF00000000000000000000005 /* Presenca/LibraryBackupController.swift in Sources */,
+				BF00000000000000000000007 /* Presenca/LibraryBackupView.swift in Sources */,
+				BF00000000000000000000009 /* Presenca/LibraryBackupInspection.swift in Sources */,
+				DB2800000000000000000001 /* Presenca/ExternalAudioImport.swift in Sources */,
+				DB2800000000000000000003 /* Presenca/ExternalAudioImportView.swift in Sources */,
+				BF0000000000000000000000B /* Presenca/LibraryBackupInspectionView.swift in Sources */,
+				CE00000000000000000000001 /* Presenca/MeetingAnalysisPrompt.swift in Sources */,
+				CC00000000000000000000003 /* Presenca/MeetingMetadataConflictView.swift in Sources */,
+				CC00000000000000000000001 /* Presenca/CloudMeetingMetadata.swift in Sources */,
+				CB00000000000000000000001 /* Presenca/SystemOrganizerIntegration.swift in Sources */,
+				CA00000000000000000000001 /* Presenca/CloudAutomaticProcessing.swift in Sources */,
+				CA00000000000000000000003 /* Presenca/CloudMacWorkContracts.swift in Sources */,
+				DA00000000000000000000003 /* Presenca/RecordingDeletionAlert.swift in Sources */,
+				DA00000000000000000000001 /* Presenca/CloudRecordingDeletion.swift in Sources */,
+				AB000000000000000000000011 /* Presenca/OnDeviceDiarization.swift in Sources */,
+			);
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -269,7 +426,7 @@
 		};
 		48654E2230743A5300F85EA6 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
-			target = 000000000000000100000000 /* Presenca */;
+			target = 000000000000000100000000 /* Prometheus */;
 			targetProxy = 48654E2130743A5300F85EA6 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
@@ -286,7 +443,7 @@
 				INFOPLIST_FILE = "PrometheusLiveActivity-Info.plist";
 				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.miguelbastos.presenca.mvp.PrometheusLiveActivity;
+				PRODUCT_BUNDLE_IDENTIFIER = com.miguelbastos.prometheus.PrometheusLiveActivity;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -307,7 +464,7 @@
 				INFOPLIST_FILE = "PrometheusLiveActivity-Info.plist";
 				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.miguelbastos.presenca.mvp.PrometheusLiveActivity;
+				PRODUCT_BUNDLE_IDENTIFIER = com.miguelbastos.prometheus.PrometheusLiveActivity;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -449,10 +606,11 @@
 			};
 			name = Release;
 		};
-		000000000000000111000000 /* Debug configuration for PBXNativeTarget "Presenca" */ = {
+		000000000000000111000000 /* Debug configuration for PBXNativeTarget "Prometheus" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Presenca/Presenca.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = NS65NRP625;
@@ -476,7 +634,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.miguelbastos.presenca.mvp;
+				PRODUCT_BUNDLE_IDENTIFIER = com.miguelbastos.prometheus;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
 				SDKROOT = auto;
@@ -491,10 +649,11 @@
 			};
 			name = Debug;
 		};
-		000000000000000112000000 /* Release configuration for PBXNativeTarget "Presenca" */ = {
+		000000000000000112000000 /* Release configuration for PBXNativeTarget "Prometheus" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Presenca/Presenca.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = NS65NRP625;
@@ -518,7 +677,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.miguelbastos.presenca.mvp;
+				PRODUCT_BUNDLE_IDENTIFIER = com.miguelbastos.prometheus;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
 				SDKROOT = auto;
@@ -542,7 +701,7 @@
 				DEVELOPMENT_TEAM = NS65NRP625;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.miguelbastos.PresencaTests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.miguelbastos.PrometheusTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -551,7 +710,7 @@
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Presenca.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Presenca";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Prometheus.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Prometheus";
 			};
 			name = Debug;
 		};
@@ -564,7 +723,7 @@
 				DEVELOPMENT_TEAM = NS65NRP625;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.miguelbastos.PresencaTests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.miguelbastos.PrometheusTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -573,8 +732,62 @@
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Presenca.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Presenca";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Prometheus.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Prometheus";
 				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		AB000000000000000000000007 /* Debug configuration for PBXNativeTarget "Prometheus Mac" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = PrometheusMac/PrometheusMac.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = NS65NRP625;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Prometheus;
+				INFOPLIST_KEY_NSCalendarsWriteOnlyAccessUsageDescription = "O Prometheus cria apenas os eventos que você revisar e confirmar, sem ler sua agenda.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "O Prometheus usa o microfone para gravar reuniões e salvar o áudio neste Mac.";
+				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "O Prometheus acessa suas listas para criar somente os lembretes que você revisar e confirmar.";
+				INFOPLIST_KEY_NSScreenCaptureUsageDescription = "O Prometheus captura o áudio reproduzido no Mac junto com seu microfone para gravar reuniões. Outros aplicativos e notificações podem entrar na gravação. Nenhuma imagem ou vídeo é salvo.";
+				MACOSX_DEPLOYMENT_TARGET = 27.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.miguelbastos.prometheus.mac;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		AB000000000000000000000008 /* Release configuration for PBXNativeTarget "Prometheus Mac" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = PrometheusMac/PrometheusMac.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = NS65NRP625;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Prometheus;
+				INFOPLIST_KEY_NSCalendarsWriteOnlyAccessUsageDescription = "O Prometheus cria apenas os eventos que você revisar e confirmar, sem ler sua agenda.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "O Prometheus usa o microfone para gravar reuniões e salvar o áudio neste Mac.";
+				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "O Prometheus acessa suas listas para criar somente os lembretes que você revisar e confirmar.";
+				INFOPLIST_KEY_NSScreenCaptureUsageDescription = "O Prometheus captura o áudio reproduzido no Mac junto com seu microfone para gravar reuniões. Outros aplicativos e notificações podem entrar na gravação. Nenhuma imagem ou vídeo é salvo.";
+				MACOSX_DEPLOYMENT_TARGET = 27.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.miguelbastos.prometheus.mac;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_VERSION = 6.0;
 			};
 			name = Release;
 		};
@@ -597,11 +810,11 @@
 			);
 			defaultConfigurationName = Release;
 		};
-		000000000000000110000000 /* Build configuration list for PBXNativeTarget "Presenca" */ = {
+		000000000000000110000000 /* Build configuration list for PBXNativeTarget "Prometheus" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				000000000000000111000000 /* Debug configuration for PBXNativeTarget "Presenca" */,
-				000000000000000112000000 /* Release configuration for PBXNativeTarget "Presenca" */,
+				000000000000000111000000 /* Debug configuration for PBXNativeTarget "Prometheus" */,
+				000000000000000112000000 /* Release configuration for PBXNativeTarget "Prometheus" */,
 			);
 			defaultConfigurationName = Release;
 		};
@@ -613,6 +826,14 @@
 			);
 			defaultConfigurationName = Release;
 		};
+		AB000000000000000000000009 /* Build configuration list for PBXNativeTarget "Prometheus Mac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AB000000000000000000000007 /* Debug configuration for PBXNativeTarget "Prometheus Mac" */,
+				AB000000000000000000000008 /* Release configuration for PBXNativeTarget "Prometheus Mac" */,
+			);
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
@@ -621,7 +842,7 @@
 			repositoryURL = "https://github.com/FluidInference/FluidAudio.git";
 			requirement = {
 				kind = exactVersion;
-				version = 0.14.7;
+				version = 0.15.6;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

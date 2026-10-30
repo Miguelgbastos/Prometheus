@@ -3,6 +3,7 @@ import SwiftData
 
 nonisolated enum TranscriptionPipelineVersion {
     static let current = "7"
+    static let restoredLibrary = "restored-library-v1"
 }
 
 /// Limite do job inteiro, complementar ao limite de cada trecho do
@@ -38,6 +39,10 @@ nonisolated enum ProcessingJobResumePolicy {
         if state == .queued || state == .waitingForManual || state == .waitingForResources {
             return true
         }
+        // Uma recuperação de backup não é autorização para inferência nova,
+        // mesmo depois de atualizarmos a versão do pipeline. Processar agora
+        // passa por transcribe(), que troca este marcador pela versão atual.
+        if pipelineVersion == TranscriptionPipelineVersion.restoredLibrary { return false }
         guard state == .failed,
               automaticResumeAttempts < maximumAutomaticResumes else {
             return false
@@ -69,7 +74,8 @@ final class TranscriptionWorkerGate {
 private final class TranscriptionCallbackSink {
     weak var coordinator: ProcessingCoordinator?
     let job: ProcessingJob
-    let recording: Recording
+    let recordingID: UUID
+    let generation: UUID
     let modelContext: ModelContext
 
     init(
@@ -80,47 +86,68 @@ private final class TranscriptionCallbackSink {
     ) {
         self.coordinator = coordinator
         self.job = job
-        self.recording = recording
+        recordingID = recording.id
+        generation = coordinator.progressGeneration
         self.modelContext = modelContext
     }
 
+    private var ownsFeedback: Bool {
+        coordinator?.acceptsFeedback(recordingID: recordingID, generation: generation) == true
+    }
+
     func transcriptionProgress(_ value: Double, label: String) {
+        guard ownsFeedback else { return }
         job.lastActivityAt = .now
         coordinator?.applyTranscriptionProgress(
             value,
             label: label,
-            recordingID: recording.id
+            recordingID: recordingID
         )
+    }
+
+    func processingStage(_ stage: ProcessingStepProgress.Stage) {
+        guard ownsFeedback else { return }
+        coordinator?.applyProcessingStage(stage, recordingID: recordingID)
     }
 
     func persistTranscriptionCheckpoint(
         _ checkpoint: TranscriptionCheckpoint
     ) throws {
+        guard ownsFeedback else { throw CancellationError() }
         job.lastActivityAt = .now
         job.transcriptionCheckpointData = try JSONEncoder().encode(checkpoint)
         try modelContext.save()
         coordinator?.updateLiveTranscript(
             from: checkpoint,
-            recordingID: recording.id
+            recordingID: recordingID
         )
     }
 
     func liveResult(_ partial: RecognizedAudioChunk) {
-        coordinator?.applyLiveResult(partial, recordingID: recording.id)
+        guard ownsFeedback else { return }
+        coordinator?.applyLiveResult(partial, recordingID: recordingID)
     }
 
     func diarizationProgress(_ value: Double, label: String) {
+        guard ownsFeedback else { return }
         job.lastActivityAt = .now
         coordinator?.applyDiarizationProgress(
             value,
             label: label,
-            recordingID: recording.id
+            recordingID: recordingID
         )
+    }
+
+    func rediarizationProgress(_ value: Double, label: String) {
+        guard ownsFeedback else { return }
+        job.lastActivityAt = .now
+        coordinator?.applyRediarizationProgress(value, label: label)
     }
 
     func persistDiarizationCheckpoint(
         _ checkpoint: DiarizationCheckpoint
     ) throws {
+        guard ownsFeedback else { throw CancellationError() }
         job.lastActivityAt = .now
         job.diarizationCheckpointData = try JSONEncoder().encode(checkpoint)
         try modelContext.save()
@@ -137,11 +164,19 @@ final class ProcessingCoordinator {
     private(set) var transcriptionState: TranscriptionState = .idle
     private(set) var transcriptionProgress: Double = 0
     private(set) var transcriptionProgressLabel = ""
+    private(set) var stepProgress = ProcessingStepProgress()
     private(set) var pendingWorkRevision = 0
     private(set) var liveRecordingID: UUID?
     private(set) var liveTranscriptText = ""
     private(set) var liveTranscriptSegments: [TranscriptSegmentDraft] = []
     private var activeRecordingIDs: Set<UUID> = []
+    fileprivate var progressGeneration = UUID()
+    fileprivate func acceptsFeedback(recordingID: UUID, generation: UUID) -> Bool {
+        ProcessingFeedbackPolicy.accepts(recordingID: recordingID, generation: generation,
+            liveRecordingID: liveRecordingID, currentGeneration: progressGeneration,
+            isActive: isProcessingRecording(recordingID) && transcriptionState == .transcribing)
+    }
+    func isProcessingRecording(_ id: UUID) -> Bool { activeRecordingIDs.contains(id) }
     private var activeDiarizationBenchmark: DiarizationBenchmarkCollector?
     private let workerGate = TranscriptionWorkerGate()
 
@@ -178,9 +213,8 @@ final class ProcessingCoordinator {
         pendingWorkRevision += 1
     }
 
-    /// A coordenação entre dispositivos será adicionada depois. Por enquanto,
-    /// esta transição preserva a regra de domínio: após 30 minutos sem Mac,
-    /// o trabalho fica disponível para processamento local no iPhone.
+    /// Prazo rígido também aplicado pelo trabalhador do Mac. O polling em
+    /// primeiro plano verifica esse prazo; não promete despertar app fechado.
     func refreshFallbacks(for recording: Recording, in modelContext: ModelContext, now: Date = .now) {
         var didChange = false
         for job in recording.processingJobs where job.state == .waitingForMac {
@@ -255,6 +289,9 @@ final class ProcessingCoordinator {
         resources: ProcessingResourceSnapshot,
         locale: Locale?
     ) async {
+        // Uma versão do Mac escolhida explicitamente já atende à leitura.
+        // Reabrir o app não inicia outra inferência nem invalida essa escolha.
+        guard !MeetingVersionSelection.resolve(recording).isMac else { return }
         // Um processo não sobrevive ao encerramento do app. Ao reabrir,
         // registramos a interrupção como uma falha recuperável, em vez de
         // simplesmente recolocar o job na fila. Assim ela respeita o mesmo
@@ -340,7 +377,8 @@ final class ProcessingCoordinator {
         recording: Recording,
         in modelContext: ModelContext
     ) async {
-        guard transcriptionState != .transcribing,
+        guard (try? RecordingDeletionJournal.markerExists(recording.id)) == false,
+              transcriptionState != .transcribing,
               activeRecordingIDs.insert(recording.id).inserted,
               recording.hasOriginalAudio,
               let transcript = recording.transcripts.max(by: {
@@ -351,6 +389,8 @@ final class ProcessingCoordinator {
         transcriptionState = .transcribing
         transcriptionProgress = 0
         transcriptionProgressLabel = "Reagrupando falantes"
+        progressGeneration = UUID()
+        stepProgress = .init(stage: .speakers)
         liveRecordingID = recording.id
         let job = recording.processingJobs.max {
             $0.createdAt < $1.createdAt
@@ -396,8 +436,8 @@ final class ProcessingCoordinator {
                     format: recording.audioAsset?.format ?? "m4a"
                 ),
                 expectedSpeakerCount: recording.expectedSpeakerCount,
-                progress: { [weak self] value, label in
-                    await self?.applyRediarizationProgress(value, label: label)
+                progress: { value, label in
+                    await callbackSink.rediarizationProgress(value, label: label)
                 },
                 checkpoint: checkpoint,
                 windowCompleted: { checkpoint in
@@ -431,13 +471,21 @@ final class ProcessingCoordinator {
                 transcriptSegments: drafts,
                 diarizationSegments: diarization.segments
             )
+            // A nova inferência pode alterar clusters e índices. Preservar
+            // primeiro as correções/nomes anteriores, sem atribuí-los por ordem.
+            // Se o snapshot não puder ser salvo, nada abaixo é modificado.
+            let snapshot = DiarizationReviewSnapshot(id: UUID(), recordingID: recording.id,
+                transcriptID: transcript.id, createdAt: .now, previousAlgorithmVersion: checkpoint?.version,
+                speakers: recording.speakers.map {
+                    .init(id: $0.id, displayName: $0.displayName, localLabel: $0.localLabel, manuallyAdjusted: $0.manuallyAdjusted)
+                }, assignments: orderedSegments.map {
+                    .init(segmentID: $0.id, speakerID: $0.speakerID, startTime: $0.startTime, endTime: $0.endTime)
+                })
+            _ = try DiarizationReviewHistory.persist(snapshot)
             for (segment, assignment) in zip(orderedSegments, aligned) {
                 segment.speakerID = assignment.speakerID
             }
 
-            let previousNames = Dictionary(uniqueKeysWithValues: recording.speakers.map {
-                ($0.id, $0.displayName)
-            })
             let oldSpeakers = recording.speakers
             recording.speakers.removeAll()
             oldSpeakers.forEach { modelContext.delete($0) }
@@ -446,14 +494,10 @@ final class ProcessingCoordinator {
                 in: recording,
                 modelContext: modelContext
             )
-            for speaker in recording.speakers {
-                speaker.displayName = previousNames[speaker.id] ?? ""
-            }
-
             try modelContext.save()
             transcriptionState = .completed
             transcriptionProgress = 1
-            transcriptionProgressLabel = "Falantes atualizados"
+            transcriptionProgressLabel = "Falantes atualizados; confira os nomes."
         } catch is CancellationError {
             persistDiarizationBenchmark(
                 outcome: .cancelled,
@@ -547,6 +591,9 @@ final class ProcessingCoordinator {
     /// resultados de uma tentativa anterior com a nova execução.
     @discardableResult
     func discardIncompleteDerivedData(for recording: Recording, in modelContext: ModelContext) -> Bool {
+        // Resultados recebidos são versões preservadas, não lixo de uma
+        // tentativa do iPhone. Apagar a origem quebraria seu vínculo/seleção.
+        guard !recording.processingJobs.flatMap(\.results).contains(where: { $0.macTranscriptionData != nil }) else { return false }
         guard !recording.transcripts.isEmpty, !hasUsableTranscript(for: recording) else { return false }
 
         let jobs = Array(recording.processingJobs)
@@ -577,7 +624,8 @@ final class ProcessingCoordinator {
     /// Cria uma nova versão de Transcript para preservar reprocessamentos futuros.
     /// A execução acontece somente depois de a captura ter sido finalizada.
     func transcribe(recording: Recording, in modelContext: ModelContext, profile: ProcessingProfile = .balanced, locale: Locale? = nil) async {
-        guard transcriptionState != .transcribing,
+        guard (try? RecordingDeletionJournal.markerExists(recording.id)) == false,
+              transcriptionState != .transcribing,
               activeRecordingIDs.insert(recording.id).inserted else { return }
         defer { activeRecordingIDs.remove(recording.id) }
         guard !hasUsableTranscript(for: recording) else { return }
@@ -589,6 +637,8 @@ final class ProcessingCoordinator {
         transcriptionState = .transcribing
         transcriptionProgress = 0
         transcriptionProgressLabel = "Preparando processamento local"
+        progressGeneration = UUID()
+        stepProgress = .init()
         liveRecordingID = recording.id
         liveTranscriptText = ""
         liveTranscriptSegments = []
@@ -644,6 +694,7 @@ final class ProcessingCoordinator {
                 updateLiveTranscript(from: checkpoint, recordingID: recording.id)
                 let completed = checkpoint.chunks.filter(\.isCompleted).count
                 transcriptionProgress = Double(completed) / Double(max(1, checkpoint.chunks.count))
+                stepProgress = .init(stage: .transcription, fraction: transcriptionProgress)
                 if completed < checkpoint.chunks.count {
                     transcriptionProgressLabel = "Retomando no trecho \(completed + 1) de \(checkpoint.chunks.count)"
                 }
@@ -666,6 +717,9 @@ final class ProcessingCoordinator {
                 },
                 liveResult: { partial in
                     await callbackSink.liveResult(partial)
+                },
+                stageUpdated: { stage in
+                    await callbackSink.processingStage(stage)
                 }
             )
             guard job.state == .processing else {
@@ -949,10 +1003,9 @@ final class ProcessingCoordinator {
         startedAt: Date,
         failureDiagnostic: DiarizationBenchmarkReporter.FailureDiagnostic?
     ) {
-        let expectedWindowCount = TranscriptionChunkingPolicy(
-            chunkDuration: 10 * 60,
-            overlap: 0
-        ).chunks(for: recording.duration).count
+        let expectedWindowCount = DiarizationWindowingPolicy.chunks(
+            for: recording.duration
+        ).count
         let checkpoint = job.diarizationCheckpointData
             .flatMap { try? JSONDecoder().decode(DiarizationCheckpoint.self, from: $0) }
         let completedWindowCount = checkpoint?.windows.count ?? 0
@@ -1001,12 +1054,18 @@ final class ProcessingCoordinator {
         transcriptionProgressLabel = ""
     }
 
+    fileprivate func applyProcessingStage(_ stage: ProcessingStepProgress.Stage, recordingID: UUID) {
+        guard liveRecordingID == recordingID, isProcessingRecording(recordingID) else { return }
+        stepProgress = .init(stage: stage)
+    }
+
     fileprivate func applyTranscriptionProgress(
         _ value: Double,
         label: String,
         recordingID: UUID
     ) {
         let pipelineProgress = value * 0.75
+        stepProgress = stepProgress.speechProgress(value)
         transcriptionProgress = max(transcriptionProgress, pipelineProgress)
         transcriptionProgressLabel = label
         TranscriptionBackgroundTaskManager.shared.updateProgress(
@@ -1023,6 +1082,7 @@ final class ProcessingCoordinator {
     ) {
         activeDiarizationBenchmark?.sample()
         let pipelineProgress = 0.75 + (value * 0.25)
+        stepProgress = .init(stage: .speakers)
         transcriptionProgress = max(transcriptionProgress, pipelineProgress)
         transcriptionProgressLabel = label
         TranscriptionBackgroundTaskManager.shared.updateProgress(
@@ -1036,6 +1096,7 @@ final class ProcessingCoordinator {
         _ value: Double,
         label: String
     ) {
+        stepProgress = .init(stage: .speakers)
         transcriptionProgress = max(transcriptionProgress, value)
         transcriptionProgressLabel = label
     }
@@ -1102,7 +1163,7 @@ final class ProcessingCoordinator {
         result.pipelineVersion = job.pipelineVersion
         result.transcriptionEngineVersion = "\(transcript.engine) \(transcript.engineVersion)"
         if includesDiarization {
-            result.diarizationEngineVersion = "FluidAudio 0.14.7 • offline pyannote/WeSpeaker/VBx"
+            result.diarizationEngineVersion = "FluidAudio 0.15.6 • offline pyannote/WeSpeaker/VBx"
         }
         result.sourceTranscriptID = transcript.id
         result.job = job

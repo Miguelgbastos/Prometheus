@@ -8,19 +8,22 @@ nonisolated struct TranscriptEvidence: Identifiable, Sendable, Equatable {
     let endTime: TimeInterval
     let text: String
     let speakerName: String?
+    let speakerID: UUID?
 
     init(
         id: UUID = UUID(),
         startTime: TimeInterval,
         endTime: TimeInterval,
         text: String,
-        speakerName: String? = nil
+        speakerName: String? = nil,
+        speakerID: UUID? = nil
     ) {
         self.id = id
         self.startTime = startTime
         self.endTime = endTime
         self.text = text
         self.speakerName = speakerName
+        self.speakerID = speakerID
     }
 }
 
@@ -30,6 +33,7 @@ nonisolated struct TranscriptParagraph: Identifiable, Sendable, Equatable {
     let endTime: TimeInterval
     let text: String
     let speakerName: String?
+    var speakerID: UUID? = nil
 }
 
 /// Mantém a transcrição navegável para reuniões longas. Um trecho tem tamanho
@@ -81,12 +85,12 @@ nonisolated enum TranscriptPresentation {
                     startTime: item.startTime,
                     endTime: item.endTime,
                     text: cleaned,
-                    speakerName: item.speakerName
+                    speakerName: item.speakerName, speakerID: item.speakerID
                 )
                 continue
             }
 
-            let changesSpeaker = paragraph.speakerName != item.speakerName
+            let changesSpeaker = paragraph.speakerID != item.speakerID || paragraph.speakerName != item.speakerName
             let hasLongGap = item.startTime - paragraph.endTime >= paragraphGap
             let wouldBeTooLong = paragraph.text.count + cleaned.count + 1 > maximumParagraphLength
 
@@ -97,7 +101,7 @@ nonisolated enum TranscriptPresentation {
                     startTime: item.startTime,
                     endTime: item.endTime,
                     text: cleaned,
-                    speakerName: item.speakerName
+                    speakerName: item.speakerName, speakerID: item.speakerID
                 )
             } else {
                 current = TranscriptParagraph(
@@ -105,7 +109,7 @@ nonisolated enum TranscriptPresentation {
                     startTime: paragraph.startTime,
                     endTime: item.endTime,
                     text: append(cleaned, to: paragraph.text),
-                    speakerName: paragraph.speakerName
+                    speakerName: paragraph.speakerName, speakerID: paragraph.speakerID
                 )
             }
         }
@@ -133,13 +137,13 @@ nonisolated enum TranscriptPresentation {
                     startTime: item.startTime,
                     endTime: item.endTime,
                     text: cleaned,
-                    speakerName: item.speakerName
+                    speakerName: item.speakerName, speakerID: item.speakerID
                 )
                 continue
             }
 
             let hasLongGap = item.startTime - paragraph.endTime >= paragraphGap
-            let changesSpeaker = item.speakerName != paragraph.speakerName
+            let changesSpeaker = item.speakerID != paragraph.speakerID || item.speakerName != paragraph.speakerName
             let wouldBeTooLong = paragraph.text.count + cleaned.count + 1 > maximumParagraphLength
             if changesSpeaker || hasLongGap || wouldBeTooLong {
                 result.append(paragraph)
@@ -148,7 +152,7 @@ nonisolated enum TranscriptPresentation {
                     startTime: item.startTime,
                     endTime: item.endTime,
                     text: cleaned,
-                    speakerName: item.speakerName
+                    speakerName: item.speakerName, speakerID: item.speakerID
                 )
             } else {
                 current = TranscriptParagraph(
@@ -156,7 +160,7 @@ nonisolated enum TranscriptPresentation {
                     startTime: paragraph.startTime,
                     endTime: item.endTime,
                     text: append(cleaned, to: paragraph.text),
-                    speakerName: paragraph.speakerName
+                    speakerName: paragraph.speakerName, speakerID: paragraph.speakerID
                 )
             }
         }

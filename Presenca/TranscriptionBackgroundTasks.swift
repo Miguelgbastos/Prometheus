@@ -35,8 +35,8 @@ nonisolated private enum BackgroundTaskLaunchBridge {
 }
 
 nonisolated enum BackgroundTranscriptionPolicy {
-    static let processingIdentifier = "com.miguelbastos.presenca.mvp.transcription.processing"
-    static let continuedPrefix = "com.miguelbastos.presenca.mvp.transcription.continued"
+    static let processingIdentifier = "com.miguelbastos.prometheus.transcription.processing"
+    static let continuedPrefix = "com.miguelbastos.prometheus.transcription.continued"
     static let continuedWildcard = "\(continuedPrefix).*"
     /// O callback de tarefas contínuas dinâmicas apresentou um crash de
     /// isolamento no iOS 27. Enquanto ele não for certificado fisicamente,
@@ -96,7 +96,7 @@ final class TranscriptionBackgroundTaskManager {
     private var automaticRequestPending = false
     private var automaticRegistered = false
 
-    private init() {}
+    init() {}
 
     func registerAutomaticHandler() {
         guard !automaticRegistered else { return }
@@ -112,9 +112,11 @@ final class TranscriptionBackgroundTaskManager {
         modelContainer: ModelContainer,
         coordinator: ProcessingCoordinator
     ) {
-        let context = modelContainer.mainContext
         let monitor = ResourceMonitor()
-        configure { [weak self] recordingID, userInitiated in
+        configure { [weak self, modelContainer] recordingID, userInitiated in
+            // O handler pode sobreviver à reconstrução de App/Scene. Reter
+            // apenas mainContext deixa seu container ser liberado no iOS.
+            let context = modelContainer.mainContext
             // Não iniciamos trabalho derivado enquanto existe uma captura
             // local. Isso também protege um launch de BGTask de competir com
             // a sessão de áudio que o usuário ainda está gravando.

@@ -12,6 +12,11 @@ final class MeetingAnalysisCoordinator {
     }
 
     private(set) var state: State = .idle
+    private let provider: any IntelligenceProvider
+
+    init(provider: any IntelligenceProvider = AppleFoundationIntelligenceProvider()) {
+        self.provider = provider
+    }
 
     func analyze(recording: Recording, in modelContext: ModelContext, profile: ProcessingProfile) async {
         guard state != .analyzing else { return }
@@ -29,33 +34,30 @@ final class MeetingAnalysisCoordinator {
         }
 
         state = .analyzing
+        let sourceID = transcript.id
+        let source = snapshot(transcript, recording: recording)
+        let sourceDuration = recording.duration
         do {
-            let draft = try await AppleFoundationIntelligenceProvider().analyze(
-                transcript: TranscriptDraft(
-                    languageIdentifier: transcript.languageIdentifier,
-                    engine: transcript.engine,
-                    engineVersion: transcript.engineVersion,
-                    text: transcript.text,
-                    segments: transcript.segments.map {
-                        TranscriptSegmentDraft(
-                            startTime: $0.startTime,
-                            endTime: $0.endTime,
-                            text: $0.text,
-                            speakerID: $0.speakerID,
-                            confidence: $0.confidence
-                        )
-                    }
-                ),
-                profile: profile
-            )
+            let draft = try await provider.analyze(transcript: source, profile: profile)
+            try Task.checkCancellation()
+            // O await permite reprocessamento, revisão de falantes e exclusão.
+            // Nunca lê um modelo antigo/fault nem aplica o resumo à nova versão.
+            guard recording.modelContext === modelContext, recording.state == .completed,
+                  try !RecordingDeletionJournal.markerExists(recording.id),
+                  let current = recording.transcripts.max(by: { $0.createdAt < $1.createdAt }),
+                  current.id == sourceID, snapshot(current, recording: recording) == source,
+                  recording.duration == sourceDuration else {
+                state = .failed("A transcrição mudou durante a análise. Gere as anotações novamente para a versão atual.")
+                return
+            }
 
-            let evidenceTimestamps = transcript.segments.isEmpty
+            let evidenceTimestamps = source.segments.isEmpty
                 ? [0]
-                : transcript.segments.map(\.startTime)
+                : source.segments.map(\.startTime)
             let evaluation = MeetingAnalysisQualityPolicy.evaluate(
                 draft,
                 evidenceTimestamps: evidenceTimestamps,
-                audioDuration: recording.duration
+                audioDuration: sourceDuration
             )
             guard evaluation.hasUsableSummary else {
                 state = .failed("O modelo não gerou um resumo local utilizável. Tente novamente.")
@@ -64,7 +66,7 @@ final class MeetingAnalysisCoordinator {
 
             let analysis = MeetingAnalysis(
                 summary: evaluation.draft.summary,
-                sourceTranscriptID: transcript.id
+                sourceTranscriptID: sourceID
             )
             analysis.recording = recording
             recording.analyses.append(analysis)
@@ -73,24 +75,51 @@ final class MeetingAnalysisCoordinator {
                 let item = AnalysisItem(
                     kind: itemDraft.kind,
                     text: itemDraft.text,
-                    sourceTimestamp: itemDraft.sourceTimestamp
+                    sourceTimestamp: itemDraft.sourceTimestamp,
+                    assignee: itemDraft.assignee
                 )
                 item.analysis = analysis
+                item.organizerData = try itemDraft.organizer.map { try JSONEncoder.prometheusCloudEncoder.encode($0) }
                 analysis.items.append(item)
                 modelContext.insert(item)
             }
 
-            if let activeResult = recording.processingJobs
+            let activeResult = recording.processingJobs
                 .flatMap(\.results)
-                .first(where: { $0.id == recording.activeResultID }) {
+                .first(where: {
+                    $0.id == recording.activeResultID && $0.sourceTranscriptID == sourceID && $0.macTranscriptionData == nil
+                })
+            let previousSummary = activeResult?.summary
+            let previousEngine = activeResult?.intelligenceEngineVersion
+            if let activeResult {
                 activeResult.summary = evaluation.draft.summary
-                activeResult.intelligenceEngineVersion = "Apple Foundation Models"
+                activeResult.intelligenceEngineVersion = "Apple Foundation Models / \(MeetingAnalysisPrompt.version)"
             }
-            try modelContext.save()
+            do { try modelContext.save() }
+            catch {
+                if let activeResult, let previousSummary {
+                    activeResult.summary = previousSummary
+                    activeResult.intelligenceEngineVersion = previousEngine
+                }
+                recording.analyses.removeAll { $0.id == analysis.id }
+                modelContext.delete(analysis)
+                throw error
+            }
             state = .completed
         } catch {
             state = .failed(error.localizedDescription)
         }
+    }
+
+    private func snapshot(_ transcript: Transcript, recording: Recording) -> TranscriptDraft {
+        TranscriptDraft(languageIdentifier: transcript.languageIdentifier, engine: transcript.engine,
+            engineVersion: transcript.engineVersion, text: transcript.text,
+            segments: transcript.segments.sorted { $0.startTime < $1.startTime }.map {
+                TranscriptSegmentDraft(startTime: $0.startTime, endTime: $0.endTime, text: $0.text,
+                    speakerID: $0.speakerID, confidence: $0.confidence)
+            }, analysisContext: recording.captureTimeZoneIdentifier.map {
+                .init(recordedAt: recording.startedAt ?? recording.createdAt, timeZoneIdentifier: $0)
+            })
     }
 }
 

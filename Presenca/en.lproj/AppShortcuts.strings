@@ -1,0 +1,5 @@
+/* Base language used by the App Shortcuts compiler. */
+"Iniciar gravação no ${applicationName}" = "Start recording in ${applicationName}";
+"Começar uma gravação no ${applicationName}" = "Begin recording in ${applicationName}";
+"Pausar gravação no ${applicationName}" = "Pause recording in ${applicationName}";
+"Retomar gravação no ${applicationName}" = "Resume recording in ${applicationName}";

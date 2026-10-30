@@ -10,13 +10,252 @@ import AVFAudio
 import AppIntents
 import SwiftData
 import Testing
-@testable import Presenca
+@testable import Prometheus
 
 struct PresencaTests {
 
-    @Test func startRecordingIntentAlwaysRunsInTheForeground() {
+    @Test func macRefinementRoundTripKeepsItsSourceTranscriptVersion() throws {
+        let recordingID = UUID()
+        let transcriptID = UUID()
+        let analysisID = UUID()
+        let refinement = CloudMacRefinement(
+            schemaVersion: CloudMacRefinement.currentSchemaVersion,
+            id: UUID(),
+            recordingID: recordingID,
+            sourceTranscriptID: transcriptID,
+            createdAt: Date(timeIntervalSince1970: 1_000),
+            profileRaw: "quality",
+            analysis: CloudMeetingAnalysis(
+                id: analysisID,
+                summary: "Decisão registrada.",
+                items: [
+                    CloudAnalysisItem(
+                        id: UUID(),
+                        kind: "decision",
+                        text: "Aprovar o plano.",
+                        sourceTimestamp: 12,
+                        assignee: nil,
+                        dueDate: nil
+                    )
+                ]
+            ),
+            engineVersion: "Apple Foundation Models • Mac"
+        )
+
+        let data = try JSONEncoder.prometheusCloudEncoder.encode(refinement)
+        let restored = try JSONDecoder.prometheusCloudDecoder.decode(CloudMacRefinement.self, from: data)
+
+        #expect(restored.recordingID == recordingID)
+        #expect(restored.sourceTranscriptID == transcriptID)
+        #expect(restored.analysis.id == analysisID)
+    }
+
+    @Test func macSpeakerEditsRoundTripOnlyNamesExistingSpeakerIDs() throws {
+        let recordingID = UUID()
+        let transcriptID = UUID()
+        let speakerID = UUID()
+        let edits = CloudMacSpeakerEdits(
+            schemaVersion: CloudMacSpeakerEdits.currentSchemaVersion,
+            id: UUID(),
+            recordingID: recordingID,
+            sourceTranscriptID: transcriptID,
+            createdAt: Date(timeIntervalSince1970: 1_000),
+            edits: [CloudSpeakerNameEdit(speakerID: speakerID, displayName: "Marina")]
+        )
+
+        let data = try JSONEncoder.prometheusCloudEncoder.encode(edits)
+        let restored = try JSONDecoder.prometheusCloudDecoder.decode(CloudMacSpeakerEdits.self, from: data)
+
+        #expect(restored.recordingID == recordingID)
+        #expect(restored.sourceTranscriptID == transcriptID)
+        #expect(restored.edits.map(\.speakerID) == [speakerID])
+        #expect(restored.edits.map(\.displayName) == ["Marina"])
+    }
+
+    @Test @MainActor func cloudTransferPlanUsesPortableNamesInsteadOfSandboxPaths() throws {
+        let temporary = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("prometheus-cloud-plan-\(UUID().uuidString).m4a")
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        try Data([0x01, 0x02, 0x03]).write(to: temporary)
+
+        let recording = Recording(
+            title: "Reunião no iPhone",
+            createdAt: Date(timeIntervalSince1970: 100),
+            duration: 12,
+            originalAudioPath: temporary.path
+        )
+        recording.notes = "Dados e áudio devem chegar ao Mac."
+        recording.audioAsset = AudioAsset(
+            relativeFilePath: temporary.path,
+            format: "m4a",
+            fileSize: 3,
+            duration: 12,
+            checksum: RecordingFileManager.checksum(of: temporary)
+        )
+
+        let plan = try CloudRecordingTransferPlanner.plan(for: recording)
+
+        #expect(plan.envelope.recordingID == recording.id)
+        #expect(plan.envelope.notes == "Dados e áudio devem chegar ao Mac.")
+        #expect(plan.envelope.audio.artifacts.map(\.remoteName) == ["audio.m4a"])
+        #expect(plan.envelope.audio.artifacts.contains { !$0.remoteName.contains(temporary.path) })
+        #expect(plan.uploads.first?.localURL == temporary)
+    }
+
+    @Test @MainActor func segmentedCloudTransferPlanIncludesManifestAndOnlyFinalizedSegments() throws {
+        let root = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("prometheus-cloud-segments-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let segment = try AudioSegment(sequence: 1, fileName: "segment-00001.caf", firstSample: 0, lastSample: 99)
+        try Data([0x10, 0x20]).write(to: root.appendingPathComponent(segment.fileName))
+        try AtomicManifestWriter.write(
+            CaptureManifest(sessionID: UUID(), sampleRate: 44_100, finalizedSegments: [segment]),
+            to: root.appendingPathComponent("manifest.json")
+        )
+
+        let recording = Recording(title: "Segmentada", duration: 1, originalAudioPath: root.path)
+        recording.audioAsset = AudioAsset(relativeFilePath: root.path, format: "caf-segments", duration: 1)
+        let plan = try CloudRecordingTransferPlanner.plan(for: recording)
+
+        #expect(plan.envelope.audio.artifacts.map(\.remoteName) == ["manifest.json", "segments/segment-00001.caf"])
+    }
+
+    @Test func organizerDraftsAreExplicitAndMinimizeMeetingData() {
+        let dueDate = Date(timeIntervalSince1970: 1_000)
+        let reminder = AppleOrganizerDraftPolicy.reminderDraft(
+            kind: .actionItem,
+            text: "  Enviar proposta revisada  ",
+            dueDate: dueDate
+        )
+        #expect(reminder?.title == "Enviar proposta revisada")
+        #expect(reminder?.dueDate == dueDate)
+        #expect(AppleOrganizerDraftPolicy.reminderDraft(
+            kind: .decision,
+            text: "Aprovar proposta",
+            dueDate: dueDate
+        ) == nil)
+
+        let event = AppleOrganizerDraftPolicy.calendarEventDraft(
+            kind: .decision,
+            text: "Revisão da proposta",
+            startDate: dueDate,
+            endDate: dueDate.addingTimeInterval(3_600)
+        )
+        #expect(event?.title == "Revisão da proposta")
+        #expect(event?.endDate == dueDate.addingTimeInterval(3_600))
+        #expect(AppleOrganizerDraftPolicy.calendarEventDraft(
+            kind: .decision,
+            text: "Revisão da proposta",
+            startDate: dueDate,
+            endDate: dueDate
+        ) == nil)
+    }
+
+    @Test func organizerSuggestionsOnlyOfferEligibleItemsForExplicitReview() {
+        let scheduledDate = Date(timeIntervalSince1970: 20_000)
+        let fallbackDate = Date(timeIntervalSince1970: 30_000)
+        let actionID = UUID()
+        let decisionID = UUID()
+        let sources = [
+            AppleOrganizerSuggestionSource(
+                id: actionID,
+                kind: .actionItem,
+                text: "Enviar proposta",
+                dueDate: nil
+            ),
+            AppleOrganizerSuggestionSource(
+                id: decisionID,
+                kind: .decision,
+                text: "Reunião de aprovação",
+                dueDate: scheduledDate,
+                organizer: .make(intent: "event", kind: "decision", quote: "Reunião de aprovação", dateText: nil,
+                    startTimeText: nil, endTimeText: nil, location: nil, context: nil)
+            ),
+            AppleOrganizerSuggestionSource(
+                id: UUID(),
+                kind: .keyPoint,
+                text: "O cliente pediu agilidade",
+                dueDate: scheduledDate
+            )
+        ]
+
+        let reminders = AppleOrganizerSuggestionPolicy.reminderSuggestions(
+            from: sources,
+            defaultDate: fallbackDate
+        )
+        #expect(reminders.count == 1)
+        #expect(reminders.first?.id == actionID)
+        #expect(reminders.first?.scheduledDate == fallbackDate)
+        #expect(reminders.first?.usesSuggestedDate == true)
+
+        let events = AppleOrganizerSuggestionPolicy.calendarSuggestions(
+            from: sources,
+            defaultStartDate: fallbackDate
+        )
+        #expect(events.count == 1)
+        #expect(!events.map(\.id).contains(actionID))
+        #expect(events.map(\.id).contains(decisionID))
+        #expect(events.first(where: { $0.id == decisionID })?.usesSuggestedDate == false)
+
+        let reminderDrafts = AppleOrganizerSuggestionPolicy.reminderDrafts(from: reminders)
+        #expect(reminderDrafts.map(\.title) == ["Enviar proposta"])
+        #expect(reminderDrafts.first?.dueDate == fallbackDate)
+    }
+
+    @Test func localSearchExplainsTheFirstMatchAndKeepsTranscriptTiming() {
+        let snapshot = MeetingSearchSnapshot(
+            title: "Reunião de produto",
+            notes: "",
+            summaries: ["Aprovação da proposta registrada."],
+            transcriptExcerpts: [
+                .init(text: "Vamos confirmar a entrega na quinta-feira.", startTime: 755)
+            ]
+        )
+
+        let transcriptMatch = MeetingSearchPolicy.firstMatch(in: snapshot, query: "entrega")
+        #expect(transcriptMatch?.source == .transcript)
+        #expect(transcriptMatch?.sourceTimestamp == 755)
+        #expect(transcriptMatch?.excerpt.localizedCaseInsensitiveContains("entrega") == true)
+
+        let titleMatch = MeetingSearchPolicy.firstMatch(in: snapshot, query: "produto")
+        #expect(titleMatch?.source == .title)
+        #expect(titleMatch?.sourceTimestamp == nil)
+    }
+
+    @Test func localSearchFallsBackToTheConsolidatedTranscriptText() {
+        let snapshot = MeetingSearchSnapshot(
+            title: "Reunião",
+            notes: "",
+            summaries: [],
+            transcriptExcerpts: [
+                .init(text: "Trecho segmentado sem a evidência.", startTime: 120),
+                .init(text: "Transcrição legada: contrato aprovado para assinatura.")
+            ]
+        )
+
+        let match = MeetingSearchPolicy.firstMatch(in: snapshot, query: "contrato")
+        #expect(match?.source == .transcript)
+        #expect(match?.sourceTimestamp == nil)
+        #expect(match?.excerpt.localizedCaseInsensitiveContains("contrato") == true)
+    }
+
+    @Test func transcriptSearchPlaybackPositionIsClampedWithoutStartingAudio() {
+        #expect(SearchPlaybackPositionPolicy.position(for: 755, duration: 600) == 600)
+        #expect(SearchPlaybackPositionPolicy.position(for: -1, duration: 600) == 0)
+        #expect(SearchPlaybackPositionPolicy.position(for: nil, duration: 600) == nil)
+    }
+
+    @Test func recordingIntentsRunInTheForegroundOnTheUnlockedDevice() {
         #expect(StartRecordingAppIntent.supportedModes == .foreground(.immediate))
-        #expect(PrometheusAppShortcuts.appShortcuts.count == 1)
+        #expect(PauseRecordingAppIntent.supportedModes == .foreground(.immediate))
+        #expect(ResumeRecordingAppIntent.supportedModes == .foreground(.immediate))
+        #expect(StartRecordingAppIntent.authenticationPolicy == .requiresLocalDeviceAuthentication)
+        #expect(PauseRecordingAppIntent.authenticationPolicy == .requiresLocalDeviceAuthentication)
+        #expect(ResumeRecordingAppIntent.authenticationPolicy == .requiresLocalDeviceAuthentication)
+        #expect(ReviewMeetingSuggestionsIntent.supportedModes == .foreground(.immediate))
+        #expect(ReviewMeetingSuggestionsIntent.authenticationPolicy == .requiresLocalDeviceAuthentication)
+        #expect(PrometheusAppShortcuts.appShortcuts.count == 4)
     }
 
     @Test func audioEngineCaptureRequiresAnExplicitDiagnosticArgument() {
@@ -461,6 +700,17 @@ struct PresencaTests {
         #expect(RecordingRecoveryPolicy.allowsNewCapture(hasRecoverableDraft: false))
     }
 
+    @Test @MainActor func viewRecreationMustNotRecoverAnInMemoryRecording() {
+        let liveStates: [RecordingEngine.EngineState] = [
+            .requestingPermission, .recording, .paused, .interrupted
+        ]
+        for state in liveStates {
+            #expect(!state.allowsLaunchRecovery)
+        }
+        #expect(RecordingEngine.EngineState.idle.allowsLaunchRecovery)
+        #expect(RecordingEngine.EngineState.failed("Falha de captura").allowsLaunchRecovery)
+    }
+
     @Test func userInitiatedProcessingUsesSafeForegroundFallback() {
         #expect(!BackgroundTranscriptionPolicy.continuedProcessingEnabled)
     }
@@ -683,6 +933,21 @@ struct PresencaTests {
         )
     }
 
+    @Test func transcriptPresentationDoesNotMixDifferentVoicesWithTheSameName() {
+        let first = UUID()
+        let second = UUID()
+        let evidence = [
+            TranscriptEvidence(startTime: 0, endTime: 1, text: "Primeira pessoa.", speakerName: "Alex", speakerID: first),
+            TranscriptEvidence(startTime: 1.1, endTime: 2, text: "Segunda pessoa.", speakerName: "Alex", speakerID: second),
+            TranscriptEvidence(startTime: 2.1, endTime: 3, text: "Continuou.", speakerName: "Alex", speakerID: second)
+        ]
+        let flowing = TranscriptPresentation.flowingParagraphs(from: evidence)
+        #expect(flowing.count == 2 && flowing.map(\.speakerID) == [first, second])
+        #expect(flowing[1].text == "Segunda pessoa. Continuou.")
+        let windowed = TranscriptPresentation.paragraphs(from: evidence, start: 0)
+        #expect(windowed.count == 2 && windowed.map(\.speakerID) == [first, second])
+    }
+
     @Test func shortTranscriptsStayInOneWindow() {
         #expect(TranscriptPresentation.windowCount(totalDuration: 14) == 1)
         #expect(TranscriptPresentation.normalizedWindowStart(12, totalDuration: 14) == 0)
@@ -840,7 +1105,10 @@ struct PresencaTests {
             AnalysisItem.self,
             ProcessingJob.self,
             ProcessingResult.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+            configurations: ModelConfiguration(
+                isStoredInMemoryOnly: true,
+                cloudKitDatabase: .none
+            )
         )
         let context = ModelContext(container)
         let recording = Recording(
@@ -882,7 +1150,10 @@ struct PresencaTests {
             AnalysisItem.self,
             ProcessingJob.self,
             ProcessingResult.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+            configurations: ModelConfiguration(
+                isStoredInMemoryOnly: true,
+                cloudKitDatabase: .none
+            )
         )
         let context = ModelContext(container)
         let originalPath = "OriginalAudio/meeting.m4a"
@@ -933,7 +1204,10 @@ struct PresencaTests {
             AnalysisItem.self,
             ProcessingJob.self,
             ProcessingResult.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+            configurations: ModelConfiguration(
+                isStoredInMemoryOnly: true,
+                cloudKitDatabase: .none
+            )
         )
         let context = ModelContext(container)
         let recording = Recording(title: "Conversa", duration: 10, originalAudioPath: "/tmp/audio.m4a")
@@ -969,6 +1243,21 @@ struct PresencaTests {
             SpeakerIdentityPolicy.merging(nil, source: source, target: target)
                 == nil
         )
+    }
+
+    @Test func reprocessingSpeakerAttributionWarnsBeforeReplacingManualNames() {
+        #expect(!DiarizationRefreshPolicy.needsManualCorrectionWarning(
+            displayNames: [""],
+            hasManualCorrections: false
+        ))
+        #expect(DiarizationRefreshPolicy.needsManualCorrectionWarning(
+            displayNames: ["Miguel"],
+            hasManualCorrections: false
+        ))
+        #expect(DiarizationRefreshPolicy.needsManualCorrectionWarning(
+            displayNames: [""],
+            hasManualCorrections: true
+        ))
     }
 
     @Test func changingExpectedSpeakerCountInvalidatesDiarization() {

@@ -1,7 +1,10 @@
 import Foundation
+import FluidAudio
+import CoreMedia
+import Speech
 import SwiftData
 import Testing
-@testable import Presenca
+@testable import Prometheus
 
 struct ChunkedTranscriptionTests {
     @Test func fortyMinuteRecordingIsSplitIntoFortyOneBoundedChunks() throws {
@@ -66,7 +69,7 @@ struct ChunkedTranscriptionTests {
         #expect(merged.text == "primeiro segundo trecho")
     }
 
-    @Test func diarizationSmoothsShortSpeakerFlipsAndMergesTurns() {
+    @Test func diarizationPreservesShortResponsesFromAnotherSpeaker() {
         let first = UUID()
         let second = UUID()
         let result = DiarizationPostProcessor.smoothAndMerge([
@@ -75,10 +78,11 @@ struct ChunkedTranscriptionTests {
             .init(speakerID: first, startTime: 3.4, endTime: 6, confidence: 0.9)
         ])
 
-        #expect(result.count == 1)
-        #expect(result[0].speakerID == first)
+        #expect(result.count == 3)
+        #expect(result.map(\.speakerID) == [first, second, first])
         #expect(result[0].startTime == 0)
-        #expect(result[0].endTime == 6)
+        #expect(result[1].startTime == 3)
+        #expect(result[1].endTime == 3.4)
     }
 
     @Test func diarizationKeepsShortSpeakerTurnSeparatedBySilence() {
@@ -92,6 +96,60 @@ struct ChunkedTranscriptionTests {
 
         #expect(result.count == 3)
         #expect(result[1].speakerID == second)
+    }
+
+    @Test func diarizationWindowOverlapPublishesEachMomentOnlyOnce() {
+        let windows = DiarizationWindowingPolicy.chunks(for: 1_220)
+        #expect(windows.count == 3)
+        #expect(windows[1].audioStart == 580)
+        #expect(windows[1].contentStart == 600)
+
+        let speaker = UUID()
+        let fromOverlap = DiarizationSegmentDraft(
+            speakerID: speaker,
+            startTime: 595,
+            endTime: 605,
+            confidence: 0.9
+        )
+        let retained = DiarizationWindowingPolicy.contentSegment(
+            from: fromOverlap,
+            in: windows[1]
+        )
+        #expect(retained?.startTime == 600)
+        #expect(retained?.endTime == 605)
+    }
+
+    @Test func diarizationDoesNotLinkAmbiguousProfiles() {
+        #expect(!DiarizationProfileMatchingPolicy.shouldLink(
+            similarity: 0.91,
+            runnerUpSimilarity: 0.89
+        ))
+        #expect(DiarizationProfileMatchingPolicy.shouldLink(
+            similarity: 0.91,
+            runnerUpSimilarity: 0.80
+        ))
+        #expect(!DiarizationProfileMatchingPolicy.shouldLink(
+            similarity: 0.72,
+            runnerUpSimilarity: nil
+        ))
+    }
+
+    @Test func speakerSamplePrefersARepresentativeContinuousTurn() {
+        let speaker = UUID()
+        let other = UUID()
+        let sample = SpeakerSampleSelectionPolicy.preferredSample(
+            for: speaker,
+            segments: [
+                .init(startTime: 0, endTime: 0.7, text: "início", speakerID: speaker, confidence: 0.3),
+                .init(startTime: 1, endTime: 2, text: "outra voz", speakerID: other, confidence: 0.9),
+                .init(startTime: 12, endTime: 15, text: "trecho", speakerID: speaker, confidence: 0.95),
+                .init(startTime: 15.1, endTime: 18, text: "representativo", speakerID: speaker, confidence: 0.95)
+            ]
+        )
+
+        #expect(sample?.startTime == 12)
+        #expect(sample?.duration == 6)
+        #expect(sample?.text == "trecho representativo")
     }
 
     @Test func diarizationAlignsSpeakerClustersToWordTimestamps() {
@@ -110,6 +168,104 @@ struct ChunkedTranscriptionTests {
         )
 
         #expect(aligned.map(\.speakerID) == [first, second])
+    }
+
+    @Test func speechPreservesAttributedAudioRangesInsteadOfTimingTheEntirePhrase() {
+        var first = AttributedString("Olá")
+        first.audioTimeRange = CMTimeRange(start: CMTime(seconds: 1, preferredTimescale: 600),
+            duration: CMTime(seconds: 0.5, preferredTimescale: 600))
+        first.transcriptionConfidence = 0.9
+        var second = AttributedString("Maria")
+        second.audioTimeRange = CMTimeRange(start: CMTime(seconds: 3, preferredTimescale: 600),
+            duration: CMTime(seconds: 1, preferredTimescale: 600))
+        let result = SpeechTimedTextSegmentation.segments(from: first + AttributedString(" ") + second + AttributedString("."),
+            fallbackRange: CMTimeRange(start: .zero, duration: CMTime(seconds: 8, preferredTimescale: 600)))
+        #expect(result.map(\.text) == ["Olá", "Maria."])
+        #expect(result.map(\.startTime) == [1, 3])
+        #expect(result.map(\.endTime) == [1.5, 4])
+        #expect(result[0].confidence == 0.9)
+    }
+
+    @Test func speechKeepsUntimedWordsWithoutInventingWordTimestamps() {
+        let result = SpeechTimedTextSegmentation.segments(from: AttributedString("Palavras sem intervalos"),
+            fallbackRange: CMTimeRange(start: CMTime(seconds: 10, preferredTimescale: 600),
+                duration: CMTime(seconds: 6, preferredTimescale: 600)))
+        #expect(result.count == 1)
+        #expect(result[0].text == "Palavras sem intervalos")
+        #expect(result[0].startTime == 10 && result[0].endTime == 16)
+    }
+
+    @Test func speechFallsBackForTheWholePhraseWhenAnUntimedWordWouldReorderText() {
+        var first = AttributedString("Olá")
+        first.audioTimeRange = CMTimeRange(start: CMTime(seconds: 1, preferredTimescale: 1_000),
+            duration: CMTime(seconds: 1, preferredTimescale: 1_000))
+        var last = AttributedString("tudo bem")
+        last.audioTimeRange = CMTimeRange(start: CMTime(seconds: 4, preferredTimescale: 1_000),
+            duration: CMTime(seconds: 1, preferredTimescale: 1_000))
+        let parts = SpeechTimedTextSegmentation.segments(from: first + AttributedString(" Maria ") + last,
+            fallbackRange: CMTimeRange(start: .zero, duration: CMTime(seconds: 8, preferredTimescale: 1_000)))
+        #expect(parts.count == 1)
+        #expect(parts[0].text == "Olá Maria tudo bem" && parts[0].startTime == 0 && parts[0].endTime == 8)
+        let merged = TranscriptChunkMerger.merge([.init(text: parts[0].text, segments: parts.map {
+            .init(startTime: $0.startTime, endTime: $0.endTime, text: $0.text, speakerID: nil, confidence: $0.confidence)
+        })], audioDuration: 8)
+        #expect(merged.text == "Olá Maria tudo bem")
+    }
+
+    @Test func speechRejectsNonIntersectingAndOutOfToleranceWordRangesWithoutLosingText() {
+        let fallback = CMTimeRange(start: .zero, duration: CMTime(seconds: 1, preferredTimescale: 1_000))
+        for bounds in [(1.001, 1.005), (-0.005, -0.001), (1.02, 1.04)] {
+            var word = AttributedString("preservada")
+            word.audioTimeRange = CMTimeRange(start: CMTime(seconds: bounds.0, preferredTimescale: 1_000),
+                duration: CMTime(seconds: bounds.1 - bounds.0, preferredTimescale: 1_000))
+            let parts = SpeechTimedTextSegmentation.segments(from: word, fallbackRange: fallback)
+            #expect(parts.count == 1 && parts[0].text == "preservada")
+            #expect(parts[0].startTime == 0 && parts[0].endTime == 1)
+        }
+    }
+
+    @Test func speakerAlignmentAbstainsForMixedPhrasesOverlappingVoicesAndInsufficientCoverage() {
+        let first = UUID(), second = UUID()
+        let mixed = [
+            DiarizationSegmentDraft(speakerID: first, startTime: 0, endTime: 6, confidence: 1),
+            DiarizationSegmentDraft(speakerID: second, startTime: 6, endTime: 10, confidence: 1)
+        ]
+        #expect(SpeakerTurnAligner.speakerID(start: 0, end: 10, turns: mixed) == nil)
+        #expect(SpeakerTurnAligner.speakerID(start: 0, end: 5, turns: mixed) == first)
+        let simultaneous = [mixed[0], .init(speakerID: second, startTime: 1, endTime: 4, confidence: 1)]
+        #expect(SpeakerTurnAligner.speakerID(start: 0, end: 5, turns: simultaneous) == nil)
+        let repeated = Array(repeating: DiarizationSegmentDraft(speakerID: first, startTime: 0, endTime: 2, confidence: 1), count: 5)
+        #expect(SpeakerTurnAligner.speakerID(start: 0, end: 5, turns: repeated) == nil)
+        #expect(SpeakerTurnAligner.speakerID(start: .nan, end: 5, turns: repeated) == nil)
+    }
+
+    @Test func diarizationPreservesSimultaneousTurnsWithoutReplacingTheShorterVoice() {
+        let first = UUID(), second = UUID()
+        let turns = DiarizationPostProcessor.smoothAndMerge([
+            .init(speakerID: first, startTime: 0, endTime: 4, confidence: 1),
+            .init(speakerID: second, startTime: 1, endTime: 1.3, confidence: 1),
+            .init(speakerID: first, startTime: 1.3, endTime: 5, confidence: 1)
+        ])
+        #expect(turns.contains { $0.speakerID == second && $0.startTime == 1 && $0.endTime == 1.3 })
+        #expect(SpeakerTurnAligner.speakerID(start: 1, end: 1.3, turns: turns) == nil)
+    }
+
+    @Test func windowLinkingNeverCollapsesTwoLocalClustersOrFallsBackToASecondChoice() {
+        let existing = UUID(), alternative = UUID()
+        let local: [String: [Float]] = ["A": [1, 0], "B": [0.99, 0.01]]
+        #expect(FluidAudioDiarizationProvider.linkProfiles(local, cleanDurations: ["A": 30, "B": 10], previousProfiles: [:]).isEmpty)
+        let linked = FluidAudioDiarizationProvider.linkProfiles(local, cleanDurations: ["A": 30, "B": 10],
+            previousProfiles: [existing.uuidString: [1, 0], alternative.uuidString: [0.6, 0.8]])
+        #expect(linked.isEmpty, "Vozes quase empatadas não herdam arbitrariamente o perfil antigo")
+        #expect(FluidAudioDiarizationProvider.linkProfiles(["A": [1, 0]], cleanDurations: ["A": 0.4],
+            previousProfiles: [existing.uuidString: [1, 0]]).isEmpty)
+    }
+
+    @Test func speakerProfilesUseDurationWeightAndExcludeOverlappingSpeechFromEvidence() {
+        let weighted = FluidAudioDiarizationProvider.weightedProfile([1, 0], weight: 100, adding: [0, 1], weight: 1)
+        #expect(weighted.count == 2 && weighted[0] > 0.99 && weighted[1] < 0.02)
+        #expect(SpeakerTurnAligner.uncoveredDuration(start: 0, end: 10, excluding: [(2, 5), (3, 7)]) == 5)
+        #expect(FluidAudioDiarizationProvider.normalized([.nan, 1]).isEmpty)
     }
 
     @Test func diarizationCheckpointRoundTripsForResume() throws {
@@ -177,7 +333,11 @@ struct ChunkedTranscriptionTests {
         let legacy = try JSONDecoder().decode(DiarizationCheckpoint.self, from: legacyData)
 
         #expect(!legacy.isCompatible(audioDuration: 600, expectedSpeakerCount: nil))
-        #expect(DiarizationCheckpoint.currentVersion == 3)
+        #expect(DiarizationCheckpoint.currentVersion == 7)
+        let automatic = DiarizationSpeakerConstraintPolicy.configuration(expectedSpeakerCount: nil)
+        #expect(automatic.clustering.constrainedAssignment)
+        #expect(automatic.clustering.numSpeakers == nil)
+        #expect(automatic.clustering.minSpeakers == nil && automatic.clustering.maxSpeakers == nil)
     }
 
     @Test func diarizationProgressIsMonotonicAndThrottled() {
@@ -662,7 +822,7 @@ struct ChunkedTranscriptionTests {
         #expect(BackgroundTranscriptionPolicy.continuedWildcard.hasSuffix(".*"))
         #expect(
             BackgroundTranscriptionPolicy.continuedWildcard
-                == "com.miguelbastos.presenca.mvp.transcription.continued.*"
+                == "com.miguelbastos.prometheus.transcription.continued.*"
         )
         #expect(
             BackgroundTranscriptionPolicy.automaticRequirements(for: .automatic)
@@ -797,7 +957,10 @@ struct ChunkedTranscriptionTests {
             AnalysisItem.self,
             ProcessingJob.self,
             ProcessingResult.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+            configurations: ModelConfiguration(
+                isStoredInMemoryOnly: true,
+                cloudKitDatabase: .none
+            )
         )
     }
 }

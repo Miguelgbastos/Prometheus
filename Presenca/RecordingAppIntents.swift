@@ -7,6 +7,7 @@ import Foundation
 @MainActor
 enum RecordingAppIntentActions {
     private static var startRecording: (() async -> Void)?
+    private static var controls: RecordingIntentControls?
 
     static func installStartRecordingHandler(_ handler: @escaping () async -> Void) {
         startRecording = handler
@@ -14,6 +15,15 @@ enum RecordingAppIntentActions {
 
     static func requestStartRecording() async {
         await startRecording?()
+    }
+
+    static func installControls(_ value: RecordingIntentControls) {
+        controls = value
+    }
+
+    static func requestControl(_ command: RecordingIntentCommand) throws {
+        guard let controls else { throw RecordingIntentControlError.unavailable }
+        try controls.perform(command)
     }
 }
 
@@ -25,9 +35,45 @@ struct StartRecordingAppIntent: AppIntent {
         "Abre o Prometheus e inicia uma gravação local neste iPhone."
     )
     static var supportedModes: IntentModes { .foreground(.immediate) }
+    static var authenticationPolicy: IntentAuthenticationPolicy { .requiresLocalDeviceAuthentication }
 
     func perform() async throws -> some IntentResult {
         await RecordingAppIntentActions.requestStartRecording()
+        return .result()
+    }
+}
+
+struct PauseRecordingAppIntent: AppIntent {
+    static let title: LocalizedStringResource = "Pausar gravação"
+    static let description = IntentDescription("Pausa a gravação em andamento no Prometheus, sem encerrar ou criar outra sessão.")
+    static var supportedModes: IntentModes { .foreground(.immediate) }
+    static var authenticationPolicy: IntentAuthenticationPolicy { .requiresLocalDeviceAuthentication }
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        try await RecordingAppIntentActions.requestControl(.pause)
+        return .result(dialog: "Gravação pausada.")
+    }
+}
+
+struct ResumeRecordingAppIntent: AppIntent {
+    static let title: LocalizedStringResource = "Retomar gravação"
+    static let description = IntentDescription("Retoma a mesma gravação pausada ou interrompida. Não inicia outra gravação.")
+    static var supportedModes: IntentModes { .foreground(.immediate) }
+    static var authenticationPolicy: IntentAuthenticationPolicy { .requiresLocalDeviceAuthentication }
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        try await RecordingAppIntentActions.requestControl(.resume)
+        return .result(dialog: "Gravação em andamento.")
+    }
+}
+
+struct ReviewMeetingSuggestionsIntent: AppIntent {
+    static let title: LocalizedStringResource = "Revisar ações de reuniões"
+    static let description = IntentDescription("Abre a reunião mais recente para revisar sugestões. Não cria tarefas ou eventos automaticamente.")
+    static var supportedModes: IntentModes { .foreground(.immediate) }
+    static var authenticationPolicy: IntentAuthenticationPolicy { .requiresLocalDeviceAuthentication }
+    func perform() async throws -> some IntentResult {
+        await MeetingReviewNavigation.shared.request()
         return .result()
     }
 }
@@ -39,6 +85,8 @@ struct PrometheusAppShortcuts: AppShortcutsProvider {
     static var shortcutTileColor: ShortcutTileColor { .blue }
 
     static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: ReviewMeetingSuggestionsIntent(), phrases: ["Revisar ações no \(.applicationName)"],
+            shortTitle: "Revisar ações", systemImageName: "checklist")
         AppShortcut(
             intent: StartRecordingAppIntent(),
             phrases: [
@@ -47,6 +95,18 @@ struct PrometheusAppShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Iniciar gravação",
             systemImageName: "record.circle"
+        )
+        AppShortcut(
+            intent: PauseRecordingAppIntent(),
+            phrases: ["Pausar gravação no \(.applicationName)"],
+            shortTitle: "Pausar gravação",
+            systemImageName: "pause.fill"
+        )
+        AppShortcut(
+            intent: ResumeRecordingAppIntent(),
+            phrases: ["Retomar gravação no \(.applicationName)"],
+            shortTitle: "Retomar gravação",
+            systemImageName: "play.fill"
         )
     }
 }
