@@ -1,0 +1,10 @@
+{
+  "durationSeconds": 10,
+  "reference": [
+    {"speakerID": "reference-A", "start": 0, "end": 5},
+    {"speakerID": "reference-B", "start": 5, "end": 10}
+  ],
+  "predicted": [
+    {"speakerID": "cluster-1", "start": 0, "end": 10}
+  ]
+}

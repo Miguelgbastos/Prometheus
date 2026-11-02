@@ -1,5 +1,18 @@
 # Roadmap do MVP local-first
 
+## Medição de mistura de falantes — 02/11/2026
+
+- Harness local de DER com correspondência global ótima entre vozes, fala
+  perdida, falsa detecção, confusão e precisão/recall de sobreposição.
+- Sem collar e com vozes simultâneas incluídas; relatório somente agregado.
+  Merge, split e troca de identidade não ficam ocultos pela contagem correta.
+- Ferramenta Swift independente dos apps: entrada JSON rotulada, sem áudio,
+  modelos ou rede. Não reprocessa nem modifica reuniões existentes.
+- Controles conhecidos e comparação do otimizador com busca exaustiva em 120
+  matrizes aprovados. Referência humana e conformidade com avaliador externo
+  continuam necessárias antes de alegar acurácia real. Instruções em
+  `docs/DIARIZATION-EVALUATION.md`.
+
 ## Pendências da revisão de código — 30/10/2026
 
 Captura online migrada para receivers atuais do AVAssetWriter; recuperação de

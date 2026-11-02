@@ -105,8 +105,9 @@ API oficial: https://developer.apple.com/documentation/avfoundation/avassetwrite
 
 Compilação Mac Debug aprovada, sem os avisos de APIs migradas. Bootstrap iOS:
 2 testes de falha/desbloqueio/retomada e 2 testes de retenção do contexto passaram.
-Regressões de exclusão e fila automática passaram. A publicação será verificada
-comparando o commit local à referência remota da branch principal configurada. Permanecem
+Regressões de exclusão e fila automática passaram. Publicação confirmada em
+02/11/2026: commit local e remoto `71095b1` na branch principal configurada
+`pr1-current-state-audit`, no repositório privado `Miguelgbastos/Prometheus`. Permanecem
 como limites de validação: microfone/ScreenCaptureKit físicos, sono/rotas e
 sessão contínua de duas horas em aparelho físico.
 Nenhuma gravação pessoal é usada nos testes ou incluída no repositório.

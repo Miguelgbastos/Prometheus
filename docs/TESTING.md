@@ -1558,3 +1558,22 @@ compilação Mac Debug aprovados. iOS Simulator: 2 testes novos do bootstrap e
 claro/escuro; arquivos sintéticos e ZIP temporário, sem microfone ou iCloud real.
 Fixture com salto de relógio de 2h valida timestamp/finalização; captura física
 contínua de 2h permanece como validação no aparelho.
+
+## Avaliação de atribuição de falantes — 02/11/2026
+
+`bash MacChecks/run-diarization-error-checks.sh` testa DER sem collar, com
+overlap e mapeamento global ótimo. Casos: permutação, merge/split, troca de
+identidade, silêncio, perda/alarme falso, duplicatas e limites de entrada.
+O algoritmo de atribuição foi confrontado com busca exaustiva independente em
+120 matrizes. O exemplo em `MacChecks/fixtures/diarization-error-example.json`,
+executado por `evaluate-diarization.sh`, produz DER 0,5 para o merge
+sintético de duas vozes. Relatório sem rótulos nem intervalos. Detalhes e limites
+em `DIARIZATION-EVALUATION.md`; não certifica qualidade em reuniões reais.
+
+CLI conferida com exemplo válido e entrada inválida: falha com código 1,
+sem saída de resultado nem caminhos/rótulos privados no erro. Build Mac Debug
+sem assinatura aprovado com SDK macOS 27.2 em `build/derived-evaluation`,
+isolado do aplicativo instalado. Regressão `run-acoustic-alignment-checks.sh`
+aprovada usando essas dependências recompiladas. O cache antigo do SDK 27.0
+é incompatível com o compilador atual; não foi necessário alterar fontes do
+app ou a versão fixada de FluidAudio. Nenhum aplicativo foi reinstalado.

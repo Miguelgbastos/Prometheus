@@ -1,5 +1,7 @@
 # Prometheus
 
+Avaliação local da separação de vozes: [procedimento e ferramenta DER](docs/DIARIZATION-EVALUATION.md).
+
 Desenvolvimento: Xcode 27+, Swift 6; targets iPhone/iPad (iOS 27+) e Mac
 (macOS 27+), no mesmo repositório. Abra `Presenca.xcodeproj`; use os schemes
 `Prometheus` e `Prometheus Mac`. Dependências fixadas em `Package.resolved`.
