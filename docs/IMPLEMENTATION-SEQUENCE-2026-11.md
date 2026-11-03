@@ -15,7 +15,7 @@ de acurácia pelo número de vozes ou pela existência de uma ferramenta.
 | 7. Sincronização | Exclusão offline, conflito de metadados, fila e retomada passaram; fontes de reuniões restauradas entram no transporte verificado. | Ensaio físico do novo protocolo; histórico editado depois da restauração ainda não se atualiza integralmente. |
 | 8. Preservação | Backup schema 2 conserva fontes online/importadas, restaura no Mac/iPhone/iPad e reexporta; corrigido backup de ImportedAudio. | Levar fontes adicionais nas capturas normais pelo CloudKit; atualmente só as restaurações usam o novo transporte. |
 | 9. Apps Apple/acabamento | Regressões EventKit simuladas e renders Mac passaram; 44 testes iOS de backup/restauração passaram no iOS 27.2. | Testes físicos Siri/EventKit/Live Activities e auditoria final de acessibilidade nas três plataformas. Nenhum evento real foi criado. |
-| 10. TestFlight | CloudKit Production publicado e confirmado; registros iOS 6830157473 e Mac 6830264018 criados; grupos pessoais internos com apenas o titular. Mac 1.0 (6) em testes no grupo pessoal, convite entregue. iOS (4) rejeitado após upload por descrição de Atalho; texto e verificador corrigidos. | Build iOS (5) já enviado; falta conclusão do processamento e associação ao grupo. App Store público não solicitado. |
+| 10. TestFlight | CloudKit Production publicado e confirmado; registros iOS 6830157473 e Mac 6830264018 criados; grupos pessoais internos com apenas o titular. iPhone/iPad 1.0 (5) e Mac 1.0 (6) em testes nos grupos pessoais; convites entregues. CloudKit Production confirmado. | Instalação/uso pelo titular e validações físicas dos passos 6, 7 e 9. Distribuição pública não solicitada. App Store público não solicitado. |
 
 ## Evidência desta entrega
 
@@ -48,3 +48,8 @@ de acurácia pelo número de vozes ou pela existência de uma ferramenta.
 - Declaração de criptografia limitada aos frameworks do sistema conferida no
   código/dependência. Mac (6) teve a informação salva no App Store Connect;
   os próximos builds declaram a isenção no Info.plist para evitar repetição.
+
+- Em 03/11 às 20:21 BRT, o build iOS (5) apareceu “Pronto para testar” e foi
+  vinculado ao grupo pessoal. A leitura posterior confirmou “Em testes”. Mac
+  (6) também está “Em testes”. Isso encerra a preparação/disponibilização
+  interna; não comprova instalação nem validação das funcionalidades físicas.

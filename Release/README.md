@@ -73,7 +73,7 @@ container. [Regra oficial de entitlements](https://help.apple.com/xcode/mac/curr
 
 A preparação Mac é Apple silicon (arm64). O archive universal anterior tentou
 compilar a dependência FluidAudio para Intel e falhou em `Float16`. A arquitetura
-está explícita no target e no comando de archive, incluindo os pacotes; nenhum
+está explícita no comando de archive, incluindo os pacotes; nenhum
 código da dependência foi modificado para contornar a incompatibilidade.
 
 O build Mac (5) exportou, mas o upload foi recusado por ausência de
@@ -108,3 +108,9 @@ frameworks do sistema, sem cifra própria/terceira. Os próximos pacotes trazem
 `ITSAppUsesNonExemptEncryption = false`; revisar essa declaração se a
 implementação ou dependências de criptografia mudarem.
 [Documentação oficial](https://developer.apple.com/documentation/Security/complying-with-encryption-export-regulations).
+
+As recomendações do Xcode 27.2 aplicadas na interface foram preservadas:
+equipe herdada do projeto e análise de localização habilitada. A consulta de
+settings para `archive` confirmou `ARCHS_STANDARD = arm64`, `ARCHS = arm64`,
+`ONLY_ACTIVE_ARCH = NO` e a equipe pessoal no target Mac. O script mantém
+`ARCHS=arm64` explícito também para as dependências.
