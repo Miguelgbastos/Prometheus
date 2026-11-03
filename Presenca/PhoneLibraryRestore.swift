@@ -76,7 +76,7 @@ nonisolated struct ValidatedLibraryRestorePlan: Sendable {
             let prefix = "recordings/\(document.recordingID.uuidString.lowercased())/"
             guard stage.files.filter({ $0.path.hasPrefix(prefix) }).allSatisfy({
                 let name = String($0.path.dropFirst(prefix.count))
-                return ["audio.m4a", "meeting.json", "notes.txt", "transcripts.txt"].contains(name) || name.hasPrefix("parts/")
+                return ["audio.m4a", "meeting.json", "notes.txt", "transcripts.txt"].contains(name) || name.hasPrefix("parts/") || LibraryBackupOriginals.valid(name)
             }), document.macVersions.allSatisfy({
                 $0.sourceAudio.format == "m4a" && $0.sourceAudio.duration == document.duration
                     && $0.sourceAudio.totalBytes == Int64(audio.byteCount)
@@ -179,6 +179,11 @@ nonisolated struct ValidatedLibraryRestorePlan: Sendable {
                 // a partir de títulos ou nomes de entrada não confiáveis.
                 try manager.moveItem(at: source.appendingPathComponent("audio.m4a"), to: destination)
                 moved.append(destination)
+                let originals = source.appendingPathComponent("originals")
+                if manager.fileExists(atPath: originals.path) {
+                    let finalOriginals = destination.appendingPathExtension("originals")
+                    try manager.moveItem(at: originals, to: finalOriginals); moved.append(finalOriginals)
+                }
                 let parts = source.appendingPathComponent("parts")
                 if manager.fileExists(atPath: parts.path) {
                     let finalParts = destination.appendingPathExtension("parts")
@@ -231,6 +236,7 @@ nonisolated struct ValidatedLibraryRestorePlan: Sendable {
                     guard !paths.contains(audio.appendingPathComponent(item.fileName).path) else { throw LibraryRestoreError.recovery }
                     try RecordingDeletionFiles.remove(audio.appendingPathComponent(item.fileName), beneath: audio)
                     try RecordingDeletionFiles.remove(audio.appendingPathComponent(item.fileName).appendingPathExtension("parts"), beneath: audio)
+                    try RecordingDeletionFiles.remove(audio.appendingPathComponent(item.fileName).appendingPathExtension("originals"), beneath: audio)
                 }
                 try FileManager.default.removeItem(at: folder)
             } else { throw LibraryRestoreError.recovery }

@@ -1,5 +1,14 @@
 # Transferência integral de reuniões restauradas — protocolo 1, envelope 4
 
+Atualização de 03/11/2026: o manifesto schema 2 acrescenta `originals` opcional
+para fontes preservadas no backup. Schema 1 sem fontes segue legível. Schema 2
+exige fontes não vazias, nomes exatos de `LibraryBackupOriginals`, SHA-256,
+até nove arquivos e 4 GiB somados (manifesto de importação até 16 KiB).
+Arquivos entram no inventário de transferência/exclusão e são verificados
+antes da adoção. Clientes anteriores rejeitam o manifesto 2. O snapshot de
+histórico e os limites de atualizações posteriores descritos abaixo continuam
+aplicáveis; isso não é sincronização contínua de novas edições de históricos.
+
 ## Estado desta entrega
 
 Em 26/10/2026, após solicitação explícita de conexão, preparação/recepção/adoção

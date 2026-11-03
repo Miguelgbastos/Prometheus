@@ -51,6 +51,25 @@ import CryptoKit
         do { _ = try PortableZipWriter(url: existing); preconditionFailure("Sobrescreveu arquivo existente") } catch { }
         let unchangedExisting = try Data(contentsOf: existing)
         precondition(unchangedExisting == Data([7, 8, 9]))
+        let online = root.appendingPathComponent("online-sources.mov")
+        let onlineBytes = Data([1, 4, 7, 9])
+        try onlineBytes.write(to: online)
+        let originals = try LibraryBackupOriginals.collected(in: root, allowedRoot: root)
+        precondition(originals.map(\.relativeName) == ["originals/online-sources.mov"])
+        let extended = try LibraryBackupBuilder.build([.init(document: document, audio: input.audio + originals)],
+            includeAudio: true, sourceDevice: "Synthetic Mac", root: root.appendingPathComponent("exports"))
+        let extendedIndex = try decoder.decode(LibraryBackupIndex.self, from: rawProcess(["-p", extended.path, "metadata.json"]))
+        precondition(extendedIndex.schemaVersion == 2)
+        _ = try LibraryBackupInspector.inspect(extended)
+        let originalPath = "recordings/\(document.recordingID.uuidString.lowercased())/originals/online-sources.mov"
+        let extracted = try rawProcess(["-p", extended.path, originalPath])
+        precondition(extracted == onlineBytes)
+        let linkFolder = root.appendingPathComponent("originals")
+        try manager.createDirectory(at: linkFolder, withIntermediateDirectories: false)
+        try manager.createSymbolicLink(at: linkFolder.appendingPathComponent("online-sources.mov"), withDestinationURL: online)
+        do { _ = try LibraryBackupOriginals.collected(in: linkFolder, allowedRoot: root, archived: true)
+            preconditionFailure("Symlink accepted") } catch { }
+        print("PASS: format 2 preserves opaque originals byte-for-byte and rejects linked sources.")
         print("PASS: ZIP64 lido pelo unzip do sistema; CRCs, SHA-256 de cada entrada, nomes portáteis, áudio byte a byte em blocos, textos sem áudio explicitamente marcados e arquivo existente preservado. Apenas fixtures sintéticas; sem biblioteca pessoal ou nuvem.")
     }
     private static func required<T>(_ value: T?) throws -> T { guard let value else { throw LibraryBackupError.invalid }; return value }

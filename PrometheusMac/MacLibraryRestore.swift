@@ -104,10 +104,10 @@ extension MacLocalRecordingStore {
                 let prefix = "recordings/\(item.sourceID.uuidString.lowercased())/"
                 for file in plan.stage.files where file.path.hasPrefix(prefix) {
                     let name = String(file.path.dropFirst(prefix.count))
-                    guard ["audio.m4a", "meeting.json", "notes.txt", "transcripts.txt"].contains(name) || name.hasPrefix("parts/") else {
+                    guard ["audio.m4a", "meeting.json", "notes.txt", "transcripts.txt"].contains(name) || name.hasPrefix("parts/") || LibraryBackupOriginals.valid(name) else {
                         throw MacLibraryRestoreError.unsupported
                     }
-                    if name == "audio.m4a" || name.hasPrefix("parts/") {
+                    if name == "audio.m4a" || name.hasPrefix("parts/") || LibraryBackupOriginals.valid(name) {
                         let target = destination.appendingPathComponent(name)
                         try manager.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
                         try MacRestoreDocument.copy(source.appendingPathComponent(name), to: target, receipt: file)

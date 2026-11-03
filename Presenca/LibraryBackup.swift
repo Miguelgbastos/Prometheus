@@ -71,6 +71,51 @@ nonisolated struct LibraryBackupInput: Sendable {
     let audio: [Audio]
 }
 
+/// Opaque original sources: never executed, reencoded or treated as the
+/// playback/transcription master. Format 2 prevents old restorers dropping them.
+nonisolated enum LibraryBackupOriginals {
+    static let extensions: Set<String> = ["m4a", "mp3", "wav", "aiff", "aif", "caf", "aac"]
+    static func valid(_ path: String) -> Bool {
+        if path == "originals/online-sources.mov" || path == "originals/import.json" { return true }
+        return extensions.contains { path == "originals/source.\($0)" }
+    }
+    static func collected(in directory: URL, allowedRoot: URL, archived: Bool = false) throws -> [LibraryBackupInput.Audio] {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: directory.path) else { return [] }
+        let values = try directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard values.isDirectory == true, values.isSymbolicLink != true else { throw LibraryBackupError.unsafeFile }
+        var result: [LibraryBackupInput.Audio] = []
+        let names: [String]
+        if archived {
+            names = try fm.contentsOfDirectory(atPath: directory.path).sorted()
+            guard names.allSatisfy({ valid("originals/" + $0) }) else { throw LibraryBackupError.unsafeFile }
+        } else {
+            names = ["online-sources.mov", "import.json"] + extensions.sorted().map { "source." + $0 }
+        }
+        for name in names {
+            let url = directory.appendingPathComponent(name)
+            guard fm.fileExists(atPath: url.path) else { continue }
+            let info = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+            guard info.isRegularFile == true, info.isSymbolicLink != true, let size = info.fileSize, size > 0,
+                  name != "import.json" || size <= 16 * 1_024 else { throw LibraryBackupError.unsafeFile }
+            result.append(.init(relativeName: "originals/" + name, source: url, allowedRoot: allowedRoot,
+                expectedByteCount: Int64(size)))
+        }
+        if let manifest = result.first(where: { $0.relativeName == "originals/import.json" }) {
+            struct Source: Decodable { let sourceExtension: String; let sourceHash: String; let sourceBytes: Int64 }
+            let source = try JSONDecoder().decode(Source.self, from: Data(contentsOf: manifest.source))
+            guard extensions.contains(source.sourceExtension), source.sourceBytes > 0,
+                  source.sourceHash.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil,
+                  let index = result.firstIndex(where: { $0.relativeName == "originals/source." + source.sourceExtension }),
+                  result[index].expectedByteCount == source.sourceBytes else { throw LibraryBackupError.integrity }
+            let file = result[index]
+            result[index] = .init(relativeName: file.relativeName, source: file.source, allowedRoot: file.allowedRoot,
+                checksum: source.sourceHash, expectedByteCount: source.sourceBytes)
+        }
+        return result
+    }
+}
+
 nonisolated struct LibraryBackupIndex: Codable, Sendable {
     struct Meeting: Codable, Sendable {
         let recordingID: UUID
@@ -159,7 +204,8 @@ nonisolated enum LibraryBackupBuilder {
             meetings.append(.init(recordingID: input.document.recordingID, documentPath: documentPath, audioIncluded: includeAudio))
             progress(.init(completedFiles: completed, totalFiles: total, copiedAudioBytes: copied))
         }
-        let index = LibraryBackupIndex(schemaVersion: 1, format: "prometheus-portable-library", createdAt: .now,
+        let hasOriginals = includeAudio && inputs.contains { $0.audio.contains { LibraryBackupOriginals.valid($0.relativeName) } }
+        let index = LibraryBackupIndex(schemaVersion: hasOriginals ? 2 : 1, format: "prometheus-portable-library", createdAt: .now,
             sourceDevice: sourceDevice, includesAudio: includeAudio, meetings: meetings, files: files,
             scope: "Fotografia dos dados disponíveis neste aparelho no início da exportação. Não inclui dados ainda não sincronizados de outros aparelhos, contas, permissões, filas operacionais ou perfis acústicos. Não é restauração automática do app.")
         _ = try writer.add(data: encoder.encode(index), path: "metadata.json")

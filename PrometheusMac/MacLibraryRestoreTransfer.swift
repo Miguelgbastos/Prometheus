@@ -29,9 +29,14 @@ extension MacLocalRecordingStore {
                 files.append(.init(artifact: artifact, source: source, allowedRoot: directory))
             }
         }
+        for file in try LibraryBackupOriginals.collected(in: directory.appendingPathComponent("originals"), allowedRoot: directory, archived: true) {
+            let artifact = try LibraryRestoreTransferFiles.describe(file.source, name: file.relativeName, beneath: directory)
+            files.append(.init(artifact: artifact, source: file.source, allowedRoot: directory))
+        }
         let offer = try LibraryRestoreTransferPlanner.prepare(document: document, audio: recording.envelope.audio, files: files)
         let metadata = CloudAudioArtifact(remoteName: "restored-backup.json", checksum: LibraryRestoreTransferFiles.digest(raw), byteCount: Int64(raw.count))
-        let manifest = LibraryRestoreTransferManifest(recordingID: id, audio: offer.manifest.audio, document: metadata, parts: offer.manifest.parts)
+        let manifest = LibraryRestoreTransferManifest(schemaVersion: offer.manifest.schemaVersion,
+            recordingID: id, audio: offer.manifest.audio, document: metadata, parts: offer.manifest.parts, originals: offer.manifest.originals)
         try manifest.validateDocument(document)
         return LibraryRestoreTransferOffer(manifest: manifest, documentData: raw, files: offer.files)
         }

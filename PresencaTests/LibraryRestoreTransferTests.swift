@@ -33,7 +33,7 @@ private actor TransferDownloadGate {
             Speaker.self, MeetingAnalysis.self, AnalysisItem.self, ProcessingJob.self, ProcessingResult.self,
             configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
     }
-    func fixture(parts: Bool = false) throws -> Fixture {
+    func fixture(parts: Bool = false, originals: Bool = false) throws -> Fixture {
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appendingPathComponent("restored-transfer-test-\(UUID())", isDirectory: true)
         try manager.createDirectory(at: root, withIntermediateDirectories: true)
@@ -73,7 +73,30 @@ private actor TransferDownloadGate {
                 files.append(.init(artifact: try LibraryRestoreTransferFiles.describe(source, name: "parts/\(name)", beneath: root), source: source, allowedRoot: root))
             }
         }
+        if originals {
+            let folder = root.appendingPathComponent("originals")
+            try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+            let source = folder.appendingPathComponent("online-sources.mov")
+            try Data([1, 9, 7, 4]).write(to: source)
+            let artifact = try LibraryRestoreTransferFiles.describe(source, name: "originals/online-sources.mov", beneath: root)
+            files.append(.init(artifact: artifact, source: source, allowedRoot: root))
+        }
         return .init(root: root, offer: try LibraryRestoreTransferPlanner.prepare(document: document, audio: descriptor, files: files))
+    }
+    @Test func originalTracksSurviveCloudReceptionAndPhoneBackup() async throws {
+        let fixture = try fixture(originals: true); defer { fixture.remove() }
+        #expect(fixture.offer.manifest.schemaVersion == 2)
+        let verified = try await fixture.receive()
+        let owner = try container(), context = owner.mainContext
+        #expect(try await PhoneLibraryRestoreTransfer.adopt(verified, in: context, support: fixture.support, captureIsActive: { false }) == 1)
+        let recording = try #require(context.fetch(FetchDescriptor<Recording>()).first)
+        let source = recording.originalAudioURL.appendingPathExtension("originals").appendingPathComponent("online-sources.mov")
+        #expect(try Data(contentsOf: source) == Data([1, 9, 7, 4]))
+        let backup = try #require(PhoneLibraryBackup.inputs(recordings: [recording], includeAudio: true,
+            supportRoot: fixture.support).first)
+        #expect(backup.audio.contains { $0.relativeName == "originals/online-sources.mov" })
+        let zip = try LibraryBackupBuilder.build([backup], includeAudio: true, sourceDevice: "Fixture", root: fixture.root.appendingPathComponent("exports"))
+        #expect(try LibraryBackupInspector.inspect(zip).includesAudio)
     }
     @Test func roundTripConservesIdentityAndRetriesDoNotOverwriteEdits() async throws {
         let fixture = try fixture(parts: true); defer { fixture.remove() }

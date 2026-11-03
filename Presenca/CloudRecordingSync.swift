@@ -342,6 +342,7 @@ final class CloudRecordingSyncCoordinator {
                 }
                 if root.lastPathComponent == "OriginalAudio", url.pathExtension == "m4a" {
                     try RecordingDeletionFiles.remove(url.appendingPathExtension("parts"), beneath: root)
+                    try RecordingDeletionFiles.remove(url.appendingPathExtension("originals"), beneath: root)
                 }
                 if root.lastPathComponent == "ImportedAudio" {
                     let directory = url.deletingLastPathComponent()

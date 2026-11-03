@@ -58,6 +58,9 @@ import UniformTypeIdentifiers
                     throw LibraryBackupError.unsafeFile
                 }
                 guard UUID(uuidString: canonical.lastPathComponent) == envelope.id else { throw LibraryBackupError.unsafeFile }
+                audio += try LibraryBackupOriginals.collected(in: directory, allowedRoot: directory)
+                audio += try LibraryBackupOriginals.collected(in: directory.appendingPathComponent("originals"),
+                    allowedRoot: directory, archived: true)
                 for artifact in envelope.audio.artifacts {
                     guard PortableZipWriter.validPath(artifact.remoteName) else { throw LibraryBackupError.unsafeFile }
                     audio.append(.init(relativeName: artifact.remoteName, source: directory.appendingPathComponent(artifact.remoteName),

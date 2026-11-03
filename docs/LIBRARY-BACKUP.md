@@ -1,4 +1,29 @@
-# Backup portátil da biblioteca — formato 1
+# Backup portátil da biblioteca — formatos 1 e 2
+
+## Fontes originais — 03/11/2026
+
+Backups que contêm fontes adicionais usam schema 2; os demais continuam em
+schema 1. O leitor atual aceita ambos. Clientes antigos recusam schema 2,
+evitando uma restauração aparentemente completa que descarte fontes.
+
+`originals/` preserva `online-sources.mov`, `import.json` e `source.<formato>`
+(M4A, MP3, WAV, AIFF/AIF, CAF ou AAC), quando presentes neste aparelho. Nomes
+são limitados por allowlist, links são rejeitados e tamanho/hash são verificados.
+O áudio principal para reprodução continua `audio.m4a`. A fonte não é recodificada.
+
+A restauração conserva essa pasta no Mac e, no iPhone/iPad, como pasta irmã
+`<audio>.originals`. Reexportação e exclusão reconhecem essas cópias. Corrigida
+também a preparação de backups de reuniões importadas em `ImportedAudio` no
+iPhone, que antes era rejeitada pelo limite à pasta `OriginalAudio`.
+
+Reuniões restauradas no Mac transportam as fontes pelo manifesto CloudKit
+schema 2, sem novos campos/tipos no servidor. Isso não amplia ainda o transporte
+das capturas normais: suas fontes separadas continuam locais. O protocolo não
+promete que um aparelho possua arquivos que nunca recebeu. Antes de publicar
+um backup completo, baixe/conserve suas fontes no aparelho de origem.
+
+Verificados: ZIP, restauração Mac, transporte simulado, adoção no iPhone e nova
+exportação preservando bytes. Não equivale a um ensaio físico com iCloud.
 
 Entrega de exportação local para iPhone e Mac. Não é um clone do sandbox nem
 uma função de restauração automática. A recuperação manual de backups completos

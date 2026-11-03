@@ -76,7 +76,7 @@ struct LibraryBackupInspectionTests {
     @Test(arguments: ["version", "hash", "extra", "duplicate", "path"])
     func invalidManifestCannotBeAccepted(kind: String) throws {
         let root = try root(); defer { try? FileManager.default.removeItem(at: root) }
-        let url = try crafted(root, version: kind == "version" ? 2 : 1, badHash: kind == "hash", extra: kind == "extra",
+        let url = try crafted(root, version: kind == "version" ? 3 : 1, badHash: kind == "hash", extra: kind == "extra",
             duplicateMeeting: kind == "duplicate", wrongPath: kind == "path")
         #expect(throws: (any Error).self) { try LibraryBackupInspector.inspect(url) }
     }

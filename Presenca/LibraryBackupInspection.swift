@@ -54,7 +54,7 @@ nonisolated enum LibraryBackupInspector {
         do { index = try decoder.decode(LibraryBackupIndex.self, from: reader.data(metadata)) }
         catch is CancellationError { throw CancellationError() }
         catch { throw LibraryBackupInspectionError.damaged }
-        guard index.schemaVersion == 1, index.format == "prometheus-portable-library" else { throw LibraryBackupInspectionError.unsupported }
+        guard (1...2).contains(index.schemaVersion), index.format == "prometheus-portable-library" else { throw LibraryBackupInspectionError.unsupported }
         guard !index.meetings.isEmpty, index.meetings.count <= 10_000,
               index.createdAt.timeIntervalSince1970.isFinite,
               index.sourceDevice.utf8.count <= 256,
@@ -90,11 +90,15 @@ nonisolated enum LibraryBackupInspector {
             for file in grouped[prefix] ?? [] where !names.contains(file.name) {
                 let relative = String(file.name.dropFirst(prefix.count))
                 // Artifacts are opaque here, never interpreted as executable paths.
-                guard item.audioIncluded, relative == "audio.m4a" || relative.hasSuffix(".m4a") || relative.hasSuffix(".caf") || relative.hasSuffix(".json") else {
+                let original = relative.hasPrefix("originals/")
+                guard item.audioIncluded,
+                      original ? (index.schemaVersion == 2 && LibraryBackupOriginals.valid(relative))
+                        : (relative == "audio.m4a" || relative.hasSuffix(".m4a") || relative.hasSuffix(".caf") || relative.hasSuffix(".json")) else {
                     throw LibraryBackupInspectionError.damaged
                 }
                 allowed.insert(file.name)
-                if relative.hasSuffix(".m4a") || relative.hasSuffix(".caf") {
+                if original { guard file.size > 0 else { throw LibraryBackupInspectionError.damaged } }
+                if !original && (relative.hasSuffix(".m4a") || relative.hasSuffix(".caf")) {
                     guard file.size > 0 else { throw LibraryBackupInspectionError.damaged }
                     foundAudio = true; audioBytes += file.size
                 }

@@ -3,8 +3,8 @@ import Foundation
 import SwiftData
 
 @MainActor enum PhoneLibraryBackup {
-    static func inputs(recordings: [Recording], includeAudio: Bool) throws -> [LibraryBackupInput] {
-        let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+    static func inputs(recordings: [Recording], includeAudio: Bool, supportRoot: URL? = nil) throws -> [LibraryBackupInput] {
+        let support = try supportRoot ?? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
         return try recordings.map { recording in
             try Task.checkCancellation()
             guard recording.modelContext != nil else { throw LibraryBackupError.sourceChanged }
@@ -32,10 +32,17 @@ import SwiftData
                 guard recording.hasOriginalAudio else { throw LibraryBackupError.audioUnavailable }
                 let original = recording.originalAudioURL
                 let audioRoot = support.appendingPathComponent("OriginalAudio", isDirectory: true)
-                guard original.deletingLastPathComponent().resolvingSymlinksInPath() == audioRoot.resolvingSymlinksInPath(),
+                let parent = original.deletingLastPathComponent().resolvingSymlinksInPath()
+                let importedRoot = support.appendingPathComponent("ImportedAudio").resolvingSymlinksInPath()
+                let imported = parent.deletingLastPathComponent() == importedRoot && UUID(uuidString: parent.lastPathComponent) != nil
+                guard (parent == audioRoot.resolvingSymlinksInPath() || imported),
                       original.pathExtension == "m4a" else { throw LibraryBackupError.unsafeFile }
-                audio.append(.init(relativeName: "audio.m4a", source: original, allowedRoot: audioRoot,
+                let allowedRoot = imported ? parent : audioRoot
+                audio.append(.init(relativeName: "audio.m4a", source: original, allowedRoot: allowedRoot,
                     checksum: recording.audioAsset?.checksum, expectedByteCount: recording.audioAsset?.fileSize))
+                if imported { audio += try LibraryBackupOriginals.collected(in: parent, allowedRoot: parent) }
+                audio += try LibraryBackupOriginals.collected(in: original.appendingPathExtension("originals"),
+                    allowedRoot: allowedRoot, archived: true)
                 let parts = original.appendingPathExtension("parts")
                 if FileManager.default.fileExists(atPath: parts.path) {
                     // Mantém também os AAC imutáveis de uma sessão retomada.

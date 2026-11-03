@@ -51,14 +51,16 @@ nonisolated struct LibraryRestoreTransferManifest: Codable, Sendable, Equatable 
     let audio: CloudAudioDescriptor
     let document: CloudAudioArtifact
     let parts: [CloudAudioArtifact]
-    var artifacts: [CloudAudioArtifact] { audio.artifacts + [document] + parts }
+    var originals: [CloudAudioArtifact]? = nil
+    var artifacts: [CloudAudioArtifact] { audio.artifacts + [document] + parts + (originals ?? []) }
     var revisionID: UUID {
         // A codificação de valores validados é determinística; falha nunca
         // vira uma identidade aleatória nem autoriza importação.
         get throws { CloudMacTranscription.contentID(try JSONEncoder.prometheusCloudEncoder.encode(self)) }
     }
     func validate() throws {
-        guard schemaVersion == 1, audio.format == "m4a", audio.duration.isFinite,
+        guard ((schemaVersion == 1 && (originals?.isEmpty ?? true)) || (schemaVersion == 2 && originals?.isEmpty == false)),
+              audio.format == "m4a", audio.duration.isFinite,
               audio.duration > 0, audio.duration <= 604_800,
               audio.totalBytes > 0, audio.totalBytes <= Self.maximumAudioBytes,
               audio.artifacts.count == 1, let primary = audio.artifacts.first,
@@ -84,6 +86,17 @@ nonisolated struct LibraryRestoreTransferManifest: Codable, Sendable, Equatable 
             let sum = partBytes.addingReportingOverflow(part.byteCount)
             guard !sum.overflow, sum.partialValue <= Self.maximumAudioBytes else { throw LibraryRestoreTransferError.unsupported }
             partBytes = sum.partialValue
+        }
+        var originalBytes: Int64 = 0
+        guard (originals?.count ?? 0) <= 9 else { throw LibraryRestoreTransferError.unsupported }
+        for original in originals ?? [] {
+            guard LibraryBackupOriginals.valid(original.remoteName),
+                  original.remoteName != "originals/import.json" || original.byteCount <= 16 * 1_024 else {
+                throw LibraryRestoreTransferError.unsupported
+            }
+            let sum = originalBytes.addingReportingOverflow(original.byteCount)
+            guard !sum.overflow, sum.partialValue <= Self.maximumAudioBytes else { throw LibraryRestoreTransferError.unsupported }
+            originalBytes = sum.partialValue
         }
         guard parts.isEmpty || parts.contains(where: { $0.remoteName == "parts/aac-continuation.json" }) else {
             throw LibraryRestoreTransferError.unsupported
@@ -165,11 +178,14 @@ nonisolated enum LibraryRestoreTransferPlanner {
         let data = try LibraryBackupBuilder.encoder().encode(document)
         guard data.count <= LibraryRestoreTransferManifest.maximumDocumentBytes else { throw LibraryRestoreTransferError.unsupported }
         let metadata = CloudAudioArtifact(remoteName: "restored-backup.json", checksum: LibraryRestoreTransferFiles.digest(data), byteCount: Int64(data.count))
-        let manifest = LibraryRestoreTransferManifest(recordingID: document.recordingID, audio: audio, document: metadata,
-            parts: files.map(\.artifact).filter { $0.remoteName != "audio.m4a" }.sorted { $0.remoteName < $1.remoteName })
+        let originals = files.map(\.artifact).filter { LibraryBackupOriginals.valid($0.remoteName) }.sorted { $0.remoteName < $1.remoteName }
+        let manifest = LibraryRestoreTransferManifest(schemaVersion: originals.isEmpty ? 1 : 2,
+            recordingID: document.recordingID, audio: audio, document: metadata,
+            parts: files.map(\.artifact).filter { $0.remoteName != "audio.m4a" && !LibraryBackupOriginals.valid($0.remoteName) }.sorted { $0.remoteName < $1.remoteName },
+            originals: originals.isEmpty ? nil : originals)
         try manifest.validateDocument(document)
-        guard Set(files.map { $0.artifact.remoteName }) == Set((audio.artifacts + manifest.parts).map(\.remoteName)),
-              files.count == audio.artifacts.count + manifest.parts.count else { throw LibraryRestoreTransferError.unsupported }
+        guard Set(files.map { $0.artifact.remoteName }) == Set((audio.artifacts + manifest.parts + (manifest.originals ?? [])).map(\.remoteName)),
+              files.count == audio.artifacts.count + manifest.parts.count + (manifest.originals?.count ?? 0) else { throw LibraryRestoreTransferError.unsupported }
         for file in files { try LibraryRestoreTransferFiles.verify(file.source, artifact: file.artifact, beneath: file.allowedRoot) }
         if let index = files.first(where: { $0.artifact.remoteName == "parts/aac-continuation.json" }) {
             try manifest.validateParts(Data(contentsOf: index.source))

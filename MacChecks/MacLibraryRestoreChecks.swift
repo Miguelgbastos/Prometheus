@@ -46,8 +46,11 @@ actor RestoreCloudFixture: MacCloudTransport {
             startedAt: nil, endedAt: nil, duration: duration, timeZoneIdentifier: "America/Sao_Paulo", notes: "Notas originais",
             transcripts: [transcript], speakers: [speaker], analyses: [.init(sourceTranscriptID: transcript.id, createdAt: nil, engineVersion: "Fixture", value: analysis)],
             results: [result], selectedTranscriptID: transcript.id)
+        let online = root.appendingPathComponent("online-sources.mov")
+        let onlineBytes = Data([9, 2, 6, 4])
+        try onlineBytes.write(to: online)
         let zip = try LibraryBackupBuilder.build([.init(document: doc, audio: [.init(relativeName: "audio.m4a", source: source, allowedRoot: root,
-            checksum: checksum)])], includeAudio: true, sourceDevice: "Fixture", root: root.appendingPathComponent("exports"))
+            checksum: checksum), .init(relativeName: "originals/online-sources.mov", source: online, allowedRoot: root)])], includeAudio: true, sourceDevice: "Fixture", root: root.appendingPathComponent("exports"))
         let stageRoot = root.appendingPathComponent("LibraryRestoreStaging")
         try log("stage inicial")
         let stage = try LibraryBackupInspector.stage(zip, beneath: stageRoot, maximumMeetings: 20, requireAudio: true)
@@ -71,6 +74,22 @@ actor RestoreCloudFixture: MacCloudTransport {
         precondition(envelope.speakers?[0].displayName == speaker.displayName && envelope.analysisForCurrentTranscript?.summary == analysis.summary)
         let restoredBytes = try Data(contentsOf: restored[0].directory.appendingPathComponent("audio.m4a"))
         precondition(restoredBytes == bytes)
+        let restoredOnline = try Data(contentsOf: restored[0].directory.appendingPathComponent("originals/online-sources.mov"))
+        precondition(restoredOnline == onlineBytes)
+        let sourceOffer = try await store.prepareRestoredTransfer(restoredID)
+        precondition(sourceOffer.manifest.schemaVersion == 2 && sourceOffer.manifest.originals?.count == 1)
+        let sourcesStageRoot = root.appendingPathComponent("source-transfer/LibraryRestoreStaging")
+        let verifiedSources = try await LibraryRestoreTransferReceiver.receive(sourceOffer.manifest, beneath: sourcesStageRoot) { artifact, destination in
+            if artifact.remoteName == "restored-backup.json" { try sourceOffer.documentData.write(to: destination) }
+            else {
+                guard let source = sourceOffer.files.first(where: { $0.artifact.remoteName == artifact.remoteName }) else { throw LibraryRestoreTransferError.integrity }
+                try FileManager.default.copyItem(at: source.source, to: destination)
+            }
+        }
+        let receivedSource = verifiedSources.stage.directory.appendingPathComponent("recordings/\(restoredID.uuidString.lowercased())/originals/online-sources.mov")
+        let receivedBytes = try Data(contentsOf: receivedSource)
+        precondition(receivedBytes == onlineBytes)
+        try verifiedSources.stage.discard(beneath: sourcesStageRoot)
         let repeated = try await store.restorePlan(stage, known: [])
         precondition(repeated.items.isEmpty && repeated.skipped == 1)
         let archived = try MacRestoreDocument.retainingHistory(.init(recordingID: restoredID, title: "Título atualizado", createdAt: doc.createdAt,
@@ -124,7 +143,7 @@ actor RestoreCloudFixture: MacCloudTransport {
         _ = try await store.restore(recovered, known: [])
         let finalRecords = try await store.recordings(); precondition(finalRecords.count == 1)
         let offer = try await store.prepareRestoredTransfer(finalRecords[0].envelope.id)
-        precondition(offer.manifest.recordingID == finalRecords[0].envelope.id && offer.files.count == 1)
+        precondition(offer.manifest.recordingID == finalRecords[0].envelope.id && offer.files.count == 2)
         precondition(offer.files[0].source == finalRecords[0].directory.appendingPathComponent("audio.m4a"))
         let revision = try offer.manifest.revisionID
         let repeatedOffer = try await store.prepareRestoredTransfer(finalRecords[0].envelope.id)

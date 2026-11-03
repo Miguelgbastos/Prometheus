@@ -159,6 +159,32 @@ struct LibraryBackupTests {
         for field in ["originalAudioPath", "organizerReceipts", "diarizationCheckpointData", "cloudMetadataStateData"] { #expect(!text.contains(field)) }
     }
 
+    @Test @MainActor func importedAudioAndOriginalSourceAreIncludedInBackup() throws {
+        let support = try root()
+        defer { try? FileManager.default.removeItem(at: support) }
+        let directory = support.appendingPathComponent("ImportedAudio/\(UUID().uuidString.lowercased())")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let source = Data([5, 9, 2]), audio = Data([8, 4, 1])
+        try source.write(to: directory.appendingPathComponent("source.mp3"))
+        try audio.write(to: directory.appendingPathComponent("audio.m4a"))
+        let checksum = SHA256.hash(data: source).map { String(format: "%02x", $0) }.joined()
+        try JSONSerialization.data(withJSONObject: ["sourceExtension": "mp3", "sourceHash": checksum,
+            "sourceBytes": source.count]).write(to: directory.appendingPathComponent("import.json"))
+        let container = try ModelContainer(for: Recording.self, AudioAsset.self, Transcript.self, TranscriptSegment.self,
+            Speaker.self, MeetingAnalysis.self, AnalysisItem.self, ProcessingJob.self, ProcessingResult.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+        defer { withExtendedLifetime(container) {} }
+        let context = ModelContext(container)
+        let recording = Recording(title: "Imported fixture", duration: 10,
+            originalAudioPath: directory.appendingPathComponent("audio.m4a").path)
+        context.insert(recording); try context.save()
+        let input = try #require(PhoneLibraryBackup.inputs(recordings: [recording], includeAudio: true, supportRoot: support).first)
+        #expect(Set(input.audio.map(\.relativeName)) == ["audio.m4a", "originals/source.mp3", "originals/import.json"])
+        let zip = try LibraryBackupBuilder.build([input], includeAudio: true, sourceDevice: "Fixture", root: support.appendingPathComponent("exports"))
+        #expect(try LibraryBackupInspector.inspect(zip).includesAudio)
+        #expect(try Data(contentsOf: directory.appendingPathComponent("source.mp3")) == source)
+    }
+
     @Test @MainActor func removingPreparedCopyPreservesSavedCopyAndOtherBackups() async throws {
         let root = try root()
         defer { try? FileManager.default.removeItem(at: root) }
