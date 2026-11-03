@@ -740,6 +740,7 @@
 		AB000000000000000000000007 /* Debug configuration for PBXNativeTarget "Prometheus Mac" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = PrometheusMac/PrometheusMac.entitlements;
 				CODE_SIGN_STYLE = Automatic;
@@ -767,6 +768,7 @@
 		AB000000000000000000000008 /* Release configuration for PBXNativeTarget "Prometheus Mac" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = PrometheusMac/PrometheusMacRelease.entitlements;
 				CODE_SIGN_STYLE = Automatic;

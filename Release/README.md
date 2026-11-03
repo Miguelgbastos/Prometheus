@@ -2,19 +2,20 @@
 
 Equipe pessoal `NS65NRP625`; iPhone/iPad `com.miguelbastos.prometheus`, Mac
 `com.miguelbastos.prometheus.mac`. Registros separados preservam esses IDs.
-Registro iOS criado no App Store Connect: `6830157473`, idioma pt-BR.
+Registros criados no App Store Connect, idioma pt-BR: iOS `6830157473`
+e Mac `6830264018` (Prometheus Mac).
 
 Debug mantém CloudKit Development. Release usa entitlements separados para
 Production, sem alterar a biblioteca instalada. O perfil efetivamente assinado
 e o IPA exportado precisam ser conferidos, não apenas os arquivos de fonte.
 
 ```sh
-bash Release/archive.sh ios 3
+bash Release/archive.sh ios 4
 xcodebuild -exportArchive \
-  -archivePath build/releases/ios-3/Prometheus.xcarchive \
-  -exportPath build/releases/ios-3/export \
+  -archivePath build/releases/ios-4/Prometheus.xcarchive \
+  -exportPath build/releases/ios-4/export \
   -exportOptionsPlist Release/ExportOptions.plist -allowProvisioningUpdates
-python3 Release/check-artifact.py build/releases/ios-3/export/Prometheus.ipa
+python3 Release/check-artifact.py build/releases/ios-4/export/Prometheus.ipa
 ```
 
 O número é explícito e não pode sobrescrever uma preparação. Confirme que é
@@ -29,6 +30,26 @@ equipe, perfil App Store, ambiente iCloud Production, manifesto de privacidade
 e build da Atividade ao Vivo. O relatório mantém pendentes os gates externos.
 Archive/IPA aprovado localmente não significa upload nem TestFlight disponível.
 
+Para o teste pessoal, após validar o IPA do mesmo archive:
+
+```sh
+xcodebuild -exportArchive \
+  -archivePath build/releases/ios-4/Prometheus.xcarchive \
+  -exportPath build/releases/ios-4/upload-internal \
+  -exportOptionsPlist Release/UploadInternal.plist -allowProvisioningUpdates
+```
+
+Este comando **envia** à Apple. `UploadInternal.plist` restringe o build ao
+TestFlight interno (`testFlightInternalTestingOnly`, suportado pelo Xcode 27.2).
+Não habilita teste externo nem publicação na App Store. Usa a conta já
+autenticada no Xcode; não contém senhas nem chaves. Upload concluído ainda
+exige conferir o processamento e adicionar o build ao grupo no App Store Connect.
+
+Em 03/11/2026, o console confirmou “Changes Deployed” para o schema do
+container `iCloud.com.miguelbastos.prometheus.sync` em Production. O grupo
+interno “Teste pessoal” foi criado, com apenas a conta do titular e distribuição
+automática desativada. O registro Mac usa seu próprio bundle ID.
+
 Manifestos declaram apenas uso local de preferências, metadados de arquivos
 do app/documentos escolhidos e, no iOS, espaço livre para gravação. As respostas
 de privacidade da página do app ainda exigem revisar o fluxo final e o SDK
@@ -42,3 +63,15 @@ sequência. Preservar o áudio e as bibliotecas existentes.
 Referências oficiais: [TestFlight](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/),
 [schema CloudKit](https://developer.apple.com/documentation/cloudkit/deploying-an-icloud-container-s-schema),
 [motivos de uso de APIs](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitypereasons).
+
+A tentativa de upload 1.0 (3) foi rejeitada pela Apple porque o entitlement
+KVS estava assinado com `NS65NRP625.*`. Debug e Release, no iOS e Mac,
+agora resolvem o identificador para a equipe e bundle explícitos; o verificador
+local rejeita o antigo pacote pelo mesmo motivo. Nenhum código do app usa
+`NSUbiquitousKeyValueStore`; os registros/arquivos CloudKit continuam no mesmo
+container. [Regra oficial de entitlements](https://help.apple.com/xcode/mac/current/en.lproj/dev298d7b2cb.html).
+
+A preparação Mac é Apple silicon (arm64). O archive universal anterior tentou
+compilar a dependência FluidAudio para Intel e falhou em `Float16`. A arquitetura
+está explícita no target e no comando de archive, incluindo os pacotes; nenhum
+código da dependência foi modificado para contornar a incompatibilidade.

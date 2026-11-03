@@ -4,9 +4,12 @@ task_root="$(cd "$(dirname "$0")/.." && pwd)"
 task_platform="${1:?Use: archive.sh ios|mac build-number}"
 task_number="${2:?Informe um número de build novo, após conferir o App Store Connect}"
 [[ "$task_number" =~ ^[1-9][0-9]{0,3}$ ]] || { echo 'Número de build inválido.' >&2; exit 1; }
+task_settings=("CURRENT_PROJECT_VERSION=$task_number")
 case "$task_platform" in
   ios) task_scheme='Prometheus'; task_destination='generic/platform=iOS' ;;
-  mac) task_scheme='Prometheus Mac'; task_destination='generic/platform=macOS' ;;
+  # FluidAudio's Float16 pipeline requires Apple silicon on macOS.
+  # Pass this to packages too; a generic destination otherwise builds Intel.
+  mac) task_scheme='Prometheus Mac'; task_destination='generic/platform=macOS'; task_settings+=(ARCHS=arm64) ;;
   *) echo 'Plataforma inválida: use ios ou mac.' >&2; exit 1 ;;
 esac
 task_output="$task_root/build/releases/$task_platform-$task_number"
@@ -17,7 +20,7 @@ xcodebuild -project "$task_root/Presenca.xcodeproj" -scheme "$task_scheme" \
   -configuration Release -destination "$task_destination" \
   -derivedDataPath "$task_root/build/derived-release" \
   -archivePath "$task_output/Prometheus.xcarchive" \
-  CURRENT_PROJECT_VERSION="$task_number" -allowProvisioningUpdates archive \
+  "${task_settings[@]}" -allowProvisioningUpdates archive \
   > "$task_output/archive.log" 2>&1
 # An archive may legitimately have a development signature before export.
 # Report the distribution gate without presenting archive creation as upload.

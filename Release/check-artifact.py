@@ -13,6 +13,16 @@ TEAM = "NS65NRP625"
 BUNDLES = {"com.miguelbastos.prometheus", "com.miguelbastos.prometheus.mac"}
 
 
+def kvstore_failures(entitlements, bundle_id):
+    # A provisioning profile may authorize TEAM.*, but a signed application
+    # must resolve that permission to the explicit store configured by us.
+    key = "com.apple.developer.ubiquity-kvstore-identifier"
+    value = entitlements.get(key)
+    if value is not None and value != f"{TEAM}.{bundle_id}":
+        return ["Identificador iCloud KVS não está explícito para este aplicativo."]
+    return []
+
+
 def inspect(archive):
     failures = []
     apps = list((archive / "Products" / "Applications").glob("*.app"))
@@ -55,6 +65,7 @@ def inspect_bundle(app):
         entitlements = {}
     if entitlements.get("com.apple.developer.team-identifier") != TEAM:
         failures.append("Equipe de assinatura não confirmada.")
+    failures.extend(kvstore_failures(entitlements, info.get("CFBundleIdentifier")))
     if entitlements.get("get-task-allow") or entitlements.get("com.apple.security.get-task-allow"):
         failures.append("Pacote ainda permite depuração.")
     if entitlements.get("com.apple.developer.icloud-container-environment") != "Production":
