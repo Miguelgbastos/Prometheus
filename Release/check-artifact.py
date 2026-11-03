@@ -23,6 +23,12 @@ def kvstore_failures(entitlements, bundle_id):
     return []
 
 
+def mac_metadata_failures(info):
+    if info.get("LSApplicationCategoryType") != "public.app-category.productivity":
+        return ["Categoria de produtividade do aplicativo Mac ausente ou inválida."]
+    return []
+
+
 def inspect(archive):
     failures = []
     apps = list((archive / "Products" / "Applications").glob("*.app"))
@@ -37,6 +43,8 @@ def inspect_bundle(app):
     resources = app / "Contents" / "Resources" if mac else app
     info_path = app / "Contents" / "Info.plist" if mac else app / "Info.plist"
     info = plistlib.loads(info_path.read_bytes())
+    if mac:
+        failures.extend(mac_metadata_failures(info))
     if info.get("CFBundleIdentifier") not in BUNDLES:
         failures.append("Bundle identifier inesperado.")
     if not info.get("CFBundleVersion") or not info.get("CFBundleShortVersionString"):

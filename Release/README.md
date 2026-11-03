@@ -75,3 +75,22 @@ A preparação Mac é Apple silicon (arm64). O archive universal anterior tentou
 compilar a dependência FluidAudio para Intel e falhou em `Float16`. A arquitetura
 está explícita no target e no comando de archive, incluindo os pacotes; nenhum
 código da dependência foi modificado para contornar a incompatibilidade.
+
+O build Mac (5) exportou, mas o upload foi recusado por ausência de
+`LSApplicationCategoryType`. O target agora declara
+`public.app-category.productivity` em Debug/Release, com regressão no
+verificador. [Categoria exigida pela Apple](https://developer.apple.com/documentation/bundleresources/information-property-list/lsapplicationcategorytype).
+
+```sh
+python3 Release/test-artifact.py
+bash Release/archive.sh mac 6
+xcodebuild -exportArchive \
+  -archivePath build/releases/mac-6/Prometheus.xcarchive \
+  -exportPath build/releases/mac-6/export \
+  -exportOptionsPlist Release/ExportOptions.plist -allowProvisioningUpdates
+```
+
+A exportação Mac gera um `.pkg`; verifique seu certificado com
+`pkgutil --check-signature` e a assinatura/entitlements do app extraído em uma
+pasta temporária própria antes de enviar pelo mesmo `UploadInternal.plist`.
+Isso não instala nem abre uma segunda instância do aplicativo.

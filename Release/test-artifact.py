@@ -24,6 +24,12 @@ class CloudSigningTests(unittest.TestCase):
     def test_absent_optional_store_does_not_require_new_capability(self):
         self.assertEqual(artifact.kvstore_failures({}, "com.miguelbastos.prometheus"), [])
 
+    def test_mac_requires_product_category(self):
+        self.assertEqual(artifact.mac_metadata_failures({"LSApplicationCategoryType": "public.app-category.productivity"}), [])
+        for value in (None, "", "Productivity", "public.app-category.unknown"):
+            with self.subTest(value=value):
+                self.assertTrue(artifact.mac_metadata_failures({"LSApplicationCategoryType": value}))
+
 
 if __name__ == "__main__":
     unittest.main()
