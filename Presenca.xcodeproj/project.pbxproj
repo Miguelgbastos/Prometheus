@@ -751,6 +751,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Prometheus;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCalendarsWriteOnlyAccessUsageDescription = "O Prometheus cria apenas os eventos que você revisar e confirmar, sem ler sua agenda.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "O Prometheus usa o microfone para gravar reuniões e salvar o áudio neste Mac.";
 				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "O Prometheus acessa suas listas para criar somente os lembretes que você revisar e confirmar.";
@@ -780,6 +781,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Prometheus;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCalendarsWriteOnlyAccessUsageDescription = "O Prometheus cria apenas os eventos que você revisar e confirmar, sem ler sua agenda.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "O Prometheus usa o microfone para gravar reuniões e salvar o áudio neste Mac.";
 				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "O Prometheus acessa suas listas para criar somente os lembretes que você revisar e confirmar.";

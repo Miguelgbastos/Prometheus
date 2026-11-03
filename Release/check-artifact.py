@@ -29,6 +29,42 @@ def mac_metadata_failures(info):
     return []
 
 
+def intent_description_failures(metadata):
+    actions = metadata.get("actions")
+    if not isinstance(actions, dict):
+        return ["Metadados de Atalhos inválidos."]
+
+    def strings(value):
+        if isinstance(value, str):
+            yield value
+        elif isinstance(value, dict):
+            for nested in value.values():
+                yield from strings(nested)
+        elif isinstance(value, list):
+            for nested in value:
+                yield from strings(nested)
+
+    # ITMS-90626 rejected this product name in an IntentDescription, even
+    # after upload succeeded. Inspect the compiler's metadata, not Swift text.
+    for action in actions.values():
+        if not isinstance(action, dict):
+            return ["Metadados de Atalhos inválidos."]
+        description = action.get("descriptionMetadata", {}).get("descriptionText", {})
+        if any("iphone" in text.casefold() for text in strings(description)):
+            return ["Descrição de Atalho contém nome de aparelho recusado pela Apple (ITMS-90626)."]
+    return []
+
+
+def inspect_intents(resources):
+    path = resources / "Metadata.appintents" / "extract.actionsdata"
+    if not path.is_file() or path.stat().st_size > 4 * 1024**2:
+        return ["Metadados de Atalhos ausentes ou excessivos."]
+    try:
+        return intent_description_failures(json.loads(path.read_bytes()))
+    except (ValueError, TypeError, AttributeError):
+        return ["Metadados de Atalhos inválidos."]
+
+
 def inspect(archive):
     failures = []
     apps = list((archive / "Products" / "Applications").glob("*.app"))
@@ -43,6 +79,7 @@ def inspect_bundle(app):
     resources = app / "Contents" / "Resources" if mac else app
     info_path = app / "Contents" / "Info.plist" if mac else app / "Info.plist"
     info = plistlib.loads(info_path.read_bytes())
+    failures.extend(inspect_intents(resources))
     if mac:
         failures.extend(mac_metadata_failures(info))
     if info.get("CFBundleIdentifier") not in BUNDLES:
@@ -90,6 +127,7 @@ def inspect_bundle(app):
         if len(extensions) != 1:
             failures.append("Extensão de Atividade ao Vivo ausente ou duplicada.")
         for extension in extensions:
+            failures.extend(inspect_intents(extension))
             metadata = plistlib.loads((extension / "Info.plist").read_bytes())
             if metadata.get("CFBundleVersion") != info.get("CFBundleVersion"):
                 failures.append("Build da extensão difere do aplicativo.")

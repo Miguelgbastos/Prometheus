@@ -27,6 +27,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
 	<string>O Prometheus cria apenas os eventos que você revisar e confirmar, sem ler sua agenda.</string>
 	<key>NSMicrophoneUsageDescription</key>

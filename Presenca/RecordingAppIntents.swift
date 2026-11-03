@@ -32,7 +32,7 @@ enum RecordingAppIntentActions {
 struct StartRecordingAppIntent: AppIntent {
     static let title: LocalizedStringResource = "Iniciar gravação"
     static let description = IntentDescription(
-        "Abre o Prometheus e inicia uma gravação local neste iPhone."
+        "Abre o Prometheus e inicia uma gravação local."
     )
     static var supportedModes: IntentModes { .foreground(.immediate) }
     static var authenticationPolicy: IntentAuthenticationPolicy { .requiresLocalDeviceAuthentication }

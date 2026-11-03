@@ -30,6 +30,19 @@ class CloudSigningTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertTrue(artifact.mac_metadata_failures({"LSApplicationCategoryType": value}))
 
+    def test_siri_description_rejection_after_successful_upload(self):
+        def metadata(description):
+            return {"actions": {"Start": {"descriptionMetadata": {"descriptionText": description}}}}
+        rejected = metadata({"key": "Abre o Prometheus e inicia uma gravação local neste iPhone."})
+        self.assertTrue(artifact.intent_description_failures(rejected))
+        self.assertTrue(artifact.intent_description_failures(metadata({"alternatives": ["Neste IPHONE"]})))
+        self.assertEqual(artifact.intent_description_failures(metadata({"key": "Abre o Prometheus e inicia uma gravação local."})), [])
+
+    def test_siri_check_does_not_reject_device_names_outside_description(self):
+        value = {"actions": {"Start": {"title": {"key": "iPhone"}}}}
+        self.assertEqual(artifact.intent_description_failures(value), [])
+        self.assertTrue(artifact.intent_description_failures({"actions": []}))
+
 
 if __name__ == "__main__":
     unittest.main()

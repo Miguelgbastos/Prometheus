@@ -10,12 +10,12 @@ Production, sem alterar a biblioteca instalada. O perfil efetivamente assinado
 e o IPA exportado precisam ser conferidos, não apenas os arquivos de fonte.
 
 ```sh
-bash Release/archive.sh ios 4
+bash Release/archive.sh ios 5
 xcodebuild -exportArchive \
-  -archivePath build/releases/ios-4/Prometheus.xcarchive \
-  -exportPath build/releases/ios-4/export \
+  -archivePath build/releases/ios-5/Prometheus.xcarchive \
+  -exportPath build/releases/ios-5/export \
   -exportOptionsPlist Release/ExportOptions.plist -allowProvisioningUpdates
-python3 Release/check-artifact.py build/releases/ios-4/export/Prometheus.ipa
+python3 Release/check-artifact.py build/releases/ios-5/export/Prometheus.ipa
 ```
 
 O número é explícito e não pode sobrescrever uma preparação. Confirme que é
@@ -34,8 +34,8 @@ Para o teste pessoal, após validar o IPA do mesmo archive:
 
 ```sh
 xcodebuild -exportArchive \
-  -archivePath build/releases/ios-4/Prometheus.xcarchive \
-  -exportPath build/releases/ios-4/upload-internal \
+  -archivePath build/releases/ios-5/Prometheus.xcarchive \
+  -exportPath build/releases/ios-5/upload-internal \
   -exportOptionsPlist Release/UploadInternal.plist -allowProvisioningUpdates
 ```
 
@@ -94,3 +94,17 @@ A exportação Mac gera um `.pkg`; verifique seu certificado com
 `pkgutil --check-signature` e a assinatura/entitlements do app extraído em uma
 pasta temporária própria antes de enviar pelo mesmo `UploadInternal.plist`.
 Isso não instala nem abre uma segunda instância do aplicativo.
+
+O upload iOS (4) passou no transporte, mas foi rejeitado no processamento
+posterior (ITMS-90626): uma `IntentDescription` continha “iPhone”. O texto do
+Atalho foi ajustado sem alterar o comportamento de gravação. O verificador lê
+os metadados JSON compilados do app e da extensão, não apenas o Swift. O IPA
+antigo reproduz a rejeição local, e a nova preparação usa (5).
+
+O Mac (6) foi confirmado “Em testes” no grupo pessoal e o convite foi
+entregue. A informação de criptografia foi respondida com base na inspeção do
+app/dependência e na orientação da Apple: hashes CryptoKit e transporte pelos
+frameworks do sistema, sem cifra própria/terceira. Os próximos pacotes trazem
+`ITSAppUsesNonExemptEncryption = false`; revisar essa declaração se a
+implementação ou dependências de criptografia mudarem.
+[Documentação oficial](https://developer.apple.com/documentation/Security/complying-with-encryption-export-regulations).
