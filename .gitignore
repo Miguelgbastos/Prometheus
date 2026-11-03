@@ -14,3 +14,13 @@ CaptureBenchmarks/
 
 # Local builds, dependency evaluation and temporary diagnostics
 build/
+
+# Distribution artifacts and local credentials never belong in source control
+*.ipa
+*.xcarchive/
+*.mobileprovision
+*.provisionprofile
+*.p12
+*.p8
+__pycache__/
+*.pyc

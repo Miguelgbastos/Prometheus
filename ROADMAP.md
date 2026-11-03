@@ -1,5 +1,15 @@
 # Roadmap do MVP local-first
 
+## Sequência de dez passos — 03/11/2026
+
+Estado por passo, evidências e dependências em
+`docs/IMPLEMENTATION-SEQUENCE-2026-11.md`. Destaques: avaliação de checkpoint
+nativo, referência humana sem viés da previsão, backup/restauração de fontes
+originais, transporte de fontes em restaurações, host XCTest sem CloudKit real
+e preparação de distribuição. Itens físicos e avaliação auditiva não foram
+marcados como executados. TestFlight depende da publicação efetivamente
+processada pela Apple, não apenas de um archive ou IPA local.
+
 ## Medição de mistura de falantes — 02/11/2026
 
 - Harness local de DER com correspondência global ótima entre vozes, fala

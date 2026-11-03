@@ -1,5 +1,31 @@
 # Testes
 
+## Backup com fontes e preparação de beta — 03/11/2026
+
+- 44 testes iOS em quatro suítes passaram no simulador iOS 27.2: backup,
+  inspeção, restauração e transferência. Incluem ImportedAudio, recepção de
+  fontes de uma restauração e reexportação byte a byte. Schema 2 agora é válido;
+  o caso negativo de versão desconhecida passou a usar schema 3.
+- A primeira execução sem assinatura falhou antes de conectar XCTest em
+  `CKContainer.init`. O host injeta transporte offline quando XCTest está
+  ativo; o app normal conserva seu transporte CloudKit. Não houve acesso a
+  gravações pessoais nem testes reais de exclusão no iCloud.
+- Mac: backup/inspeção/restauração, fontes, transferência simulada, exclusão,
+  metadados, paridade/EventKit simulado, captura/recuperação e processamento
+  automático passaram. Renders nativos fazem parte dos respectivos runners.
+- Sete cenários com Foundation Models local passaram em
+  `run-prompt-quality-checks.sh`. Nenhuma criação de lembrete/evento real.
+- Adaptador de checkpoint nativo e DER passaram; referência draft é recusada
+  para pontuação. Nenhuma referência auditiva de reunião real foi fabricada.
+- Archive iOS 1.0 (2) e exportação App Store foram concluídos. O IPA exportado
+  passou na verificação de assinatura/perfil/equipe/Production/privacidade e
+  extensão. Archive de desenvolvimento não é pacote de distribuição; metadados
+  Finder no archive intermediário não foram confundidos com falha no IPA
+  reempacotado e assinado pela exportação do Xcode.
+- O verificador também recusou archive ausente, travessia de caminhos e link
+  simbólico em IPAs sintéticos. Upload/processamento TestFlight, schema real
+  Production e ensaios físicos continuam como verificações separadas.
+
 ## Resumo repetido sem conclusão no Mac — 28/10/2026
 
 - Reprodução isolada, somente leitura da transcrição local de 6min19s:
