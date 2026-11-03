@@ -15,7 +15,7 @@ de acurácia pelo número de vozes ou pela existência de uma ferramenta.
 | 7. Sincronização | Exclusão offline, conflito de metadados, fila e retomada passaram; fontes de reuniões restauradas entram no transporte verificado. | Ensaio físico do novo protocolo; histórico editado depois da restauração ainda não se atualiza integralmente. |
 | 8. Preservação | Backup schema 2 conserva fontes online/importadas, restaura no Mac/iPhone/iPad e reexporta; corrigido backup de ImportedAudio. | Levar fontes adicionais nas capturas normais pelo CloudKit; atualmente só as restaurações usam o novo transporte. |
 | 9. Apps Apple/acabamento | Regressões EventKit simuladas e renders Mac passaram; 44 testes iOS de backup/restauração passaram no iOS 27.2. | Testes físicos Siri/EventKit/Live Activities e auditoria final de acessibilidade nas três plataformas. Nenhum evento real foi criado. |
-| 10. TestFlight | Configurações Release/Production, manifestos de privacidade, archive/export e verificador local de IPA. Registro iOS criado: App Store Connect 6830157473. | Pacote atual, schema Production confirmado, upload/processamento e disponibilidade ao testador. App Store público não solicitado. |
+| 10. TestFlight | CloudKit Production publicado e confirmado; registros iOS 6830157473 e Mac 6830264018 criados; grupos pessoais internos com apenas o titular. Mac 1.0 (6) em testes no grupo pessoal, convite entregue. iOS (4) rejeitado após upload por descrição de Atalho; texto e verificador corrigidos. | Build iOS (5) já enviado; falta conclusão do processamento e associação ao grupo. App Store público não solicitado. |
 
 ## Evidência desta entrega
 
@@ -25,9 +25,26 @@ de acurácia pelo número de vozes ou pela existência de uma ferramenta.
   recebida, restauração, backup subsequente e áudio importado.
 - Host XCTest agora injeta transporte offline em `App.init`: não cria
   `CKContainer` antes de conectar o runner, nem faz operações iCloud reais.
-- Archive iOS 1.0 (2) e exportação App Store concluídos; IPA passou no
-  verificador local de assinatura/perfil/ambiente/privacidade/extensão.
-  Esse archive antecede o ajuste do host XCTest: uma nova preparação é
-  necessária para vincular a distribuição ao estado final das fontes.
+- iOS 1.0 (4) compilado, exportado e verificado com o host XCTest corrigido;
+  upload interno aceito, mas validação posterior recusou a descrição do Atalho
+  (ITMS-90626). A tentativa (3) revelou entitlement KVS
+  com curinga; a assinatura foi corrigida nos dois apps e o verificador agora
+  detecta a regressão antes do envio.
+- Mac Apple silicon compilou em Release e exportou pacote assinado (5).
+  O envio revelou a categoria obrigatória ausente no Info.plist; correção e
+  teste local adicionados. A preparação (6) compilou, exportou com categoria e
+  assinatura verificadas, upload aceito e processamento concluído. Está “Em
+  testes”, no grupo pessoal, com convite do titular entregue.
+- CloudKit Console confirmou os oito tipos do app em Production. Nenhum
+  registro privado foi consultado nem conteúdo de gravações foi publicado.
+- Descrições beta e e-mail de feedback salvos; nenhuma revisão pública
+  foi submetida e nenhum tester além do titular foi adicionado.
 - Build outputs, perfis, IPAs, logs e dados de referência pessoais não entram
   no Git. Nenhum teste acima certifica DER/WER em reuniões reais.
+
+- A descrição do início de gravação perdeu a referência ao aparelho, recusada
+  pela validação Siri. O verificador agora lê `extract.actionsdata` compilado,
+  inclusive da extensão, e rejeita a reprodução do erro no IPA (4).
+- Declaração de criptografia limitada aos frameworks do sistema conferida no
+  código/dependência. Mac (6) teve a informação salva no App Store Connect;
+  os próximos builds declaram a isenção no Info.plist para evitar repetição.
