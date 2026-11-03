@@ -32,8 +32,30 @@ Guarde entradas pessoais fora do repositório. Use rótulos opacos, sem nomes.
 O comando lê somente o JSON informado e escreve agregados na saída padrão;
 não cria arquivos de resultado, não exporta rótulos/intervalos e não transmite
 conteúdo. Erros não mostram caminhos, rótulos ou detalhes privados do decoder.
-O formato de entrada é dedicado: ainda não importa RTTM, UEM ou um checkpoint
-bruto do aplicativo. O teto é 16 MB, 128 vozes e 100 mil intervalos por fonte.
+O formato de entrada é dedicado: não importa RTTM ou UEM. O teto da referência
+é 16 MB, 128 vozes e 100 mil intervalos por fonte.
+
+## Checkpoint nativo e referência independente
+
+```sh
+bash MacChecks/evaluate-diarization.sh --prepare-reference checkpoint.json
+bash MacChecks/evaluate-diarization.sh referencia-revisada.json --checkpoint checkpoint.json
+```
+
+O primeiro comando emite um rascunho local com `recordingID`, duração,
+`reviewStatus: "draft"`, `reviewedDurationSeconds: 0` e `reference: []`.
+Não copia grupos automáticos para a referência humana. Anote os intervalos por
+escuta independente; somente depois da revisão integral, marque
+`reviewStatus: "humanReviewed"` e a duração conferida em `reviewedDurationSeconds`.
+Um rascunho não pode ser usado como referência aprovada.
+
+O segundo comando projeta os turnos acústicos do checkpoint Mac (até 64 MB),
+sem carregar modelos nem copiar texto, nomes, revisões manuais ou embeddings
+para o relatório. Exige a mesma reunião/duração, transcrição e diarização
+concluídas, janelas contíguas e tempos dentro da janela proprietária. Versões
+acústicas 4 a 7 são legíveis. Checkpoints parciais e formatos desconhecidos
+são recusados. Essa leitura pode avaliar um resultado do motor compartilhado,
+mas ainda não decodifica o banco SwiftData ou seu checkpoint bruto no iPhone.
 
 ## Convenções da medição
 

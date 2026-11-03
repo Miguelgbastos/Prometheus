@@ -10,6 +10,7 @@ import Foundation
     }
     static func equal(_ a: Double?, _ b: Double) { precondition(a.map { abs($0 - b) < 1e-9 } == true) }
     static func main() throws {
+        try checkpointAdapterChecks()
         let reference = [turn("A", 0, 5), turn("B", 5, 10)]
         equal(try score(reference, [turn("z", 0, 5), turn("x", 5, 10)]).diarizationErrorRate, 0)
         let merged = try score(reference, [turn("x", 0, 10)])
@@ -67,5 +68,58 @@ import Foundation
             }
         }
         print("PASS: DER, overlap, merge/split, global identity, silence, privacy and optimal assignment (120 exhaustive controls).")
+    }
+
+    static func checkpointAdapterChecks() throws {
+        let recording = UUID(), voice = UUID()
+        let reference = try JSONSerialization.data(withJSONObject: ["recordingID": recording.uuidString,
+            "durationSeconds": 10, "reviewStatus": "humanReviewed", "reviewedDurationSeconds": 10,
+            "reference": [["speakerID": "A", "start": 0, "end": 10]]])
+        let acoustic: [String: Any] = ["version": 7, "audioDuration": 10,
+            "speakerProfiles": ["private-embedding": [0.1, 0.9]],
+            "windows": [["index": 0, "segments": [["speakerID": voice.uuidString, "startTime": 0, "endTime": 10]]]]]
+        let inner = try JSONSerialization.data(withJSONObject: acoustic)
+        let native: [String: Any] = ["schemaVersion": 1, "recordingID": recording.uuidString,
+            "duration": 10, "isComplete": true, "diarizationComplete": true,
+            "diarizationData": inner.base64EncodedString(), "speakerNames": [voice.uuidString: "private-name"],
+            "chunks": [["text": "private-text"]]]
+        let input = try DiarizationCheckpointEvaluation.input(reference: reference,
+            checkpoint: JSONSerialization.data(withJSONObject: native))
+        let draft = try DiarizationCheckpointEvaluation.template(checkpoint: JSONSerialization.data(withJSONObject: native))
+        let draftObject = try JSONDecoder().decode(DiarizationCheckpointEvaluation.Reference.self, from: draft)
+        precondition(draftObject.reference.isEmpty && draftObject.reviewStatus == "draft" && draftObject.reviewedDurationSeconds == 0)
+        do {
+            _ = try DiarizationCheckpointEvaluation.input(reference: draft,
+                checkpoint: JSONSerialization.data(withJSONObject: native))
+            preconditionFailure("Unreviewed reference accepted")
+        } catch { }
+        let report = try DiarizationErrorEvaluation.evaluate(input)
+        equal(report.diarizationErrorRate, 0)
+        let output = String(decoding: try JSONEncoder().encode(report), as: UTF8.self)
+        for secret in ["private-embedding", "private-name", "private-text", recording.uuidString, voice.uuidString] {
+            precondition(!output.contains(secret))
+        }
+        for (key, value) in [("schemaVersion", 2 as Any), ("recordingID", UUID().uuidString as Any),
+            ("duration", 11 as Any), ("isComplete", false as Any), ("diarizationComplete", false as Any),
+            ("diarizationData", "bad-base64" as Any)] {
+            var changed = native; changed[key] = value
+            do {
+                _ = try DiarizationCheckpointEvaluation.input(reference: reference,
+                    checkpoint: JSONSerialization.data(withJSONObject: changed))
+                preconditionFailure("Invalid checkpoint accepted")
+            } catch { }
+        }
+        for windows: [[String: Any]] in [[], [["index": 1, "segments": []]],
+            [["index": 0, "segments": [["speakerID": voice.uuidString, "startTime": 0, "endTime": 11]]]]] {
+            var changed = acoustic; changed["windows"] = windows
+            var outer = native
+            outer["diarizationData"] = try JSONSerialization.data(withJSONObject: changed).base64EncodedString()
+            do {
+                _ = try DiarizationCheckpointEvaluation.input(reference: reference,
+                    checkpoint: JSONSerialization.data(withJSONObject: outer))
+                preconditionFailure("Invalid window accepted")
+            } catch { }
+        }
+        print("PASS: native checkpoint binding, completion, ownership and private-field exclusion.")
     }
 }
