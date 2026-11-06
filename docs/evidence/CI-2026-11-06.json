@@ -22,7 +22,7 @@
     "result": "Passed",
     "testCount": 39,
     "passedTests": 39,
-    "parameterizedRuns": 66,
+    "testExecutionsIncludingParameters": 66,
     "failedTests": 0,
     "skippedTests": 0,
     "runtimeWarnings": [],
