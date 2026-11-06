@@ -27,18 +27,29 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Select pinned Python for reference evaluation
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.14.6'
+          architecture: arm64
       - name: Confirm SDK and architecture
         run: |
           mkdir -p build/ci
           test "$(uname -m)" = arm64
           xcodebuild -version
           xcrun --sdk macosx --show-sdk-version
+      - name: Prepare hash-pinned evaluation-only reference
+        run: |
+          python3 -m venv build/ci/wer-reference
+          build/ci/wer-reference/bin/python -m pip --isolated install --disable-pip-version-check --index-url https://pypi.org/simple --only-binary=:all: --require-hashes -r MacChecks/wer-reference-requirements.txt > build/ci/wer-reference-install.log 2>&1
       - name: Regression checks without accounts or private recordings
         run: |
           python3 Release/test-artifact.py > build/ci/artifact-checks.log 2>&1
           python3 -m unittest discover -s Release -p test_source_manifest.py -v > build/ci/source-manifest.log 2>&1
           python3 -m unittest discover -s MacChecks -p test_der_conformance.py -v > build/ci/der-runner.log 2>&1
           python3 -m unittest discover -s MacChecks -p test_transcription_error.py -v > build/ci/transcription-error.log 2>&1
+          python3 -m unittest discover -s MacChecks -p test_transcription_conformance.py -v > build/ci/transcription-conformance-unit.log 2>&1
+          build/ci/wer-reference/bin/python MacChecks/check_transcription_conformance.py > build/ci/transcription-conformance.json 2> build/ci/transcription-conformance-error.log
           bash MacChecks/run-diarization-error-checks.sh > build/ci/der-swift.log 2>&1
           python3 MacChecks/check-der-conformance.py --fetch-reference > build/ci/der-conformance.json 2> build/ci/der-conformance-error.log
           bash MacChecks/run-deletion-checks.sh > build/ci/deletion.log 2>&1

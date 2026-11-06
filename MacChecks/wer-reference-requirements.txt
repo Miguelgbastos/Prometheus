@@ -1,0 +1,5 @@
+# Evaluation-only: CPython 3.14, macOS arm64. Not an app dependency.
+# Official PyPI wheels; versions and SHA-256 verified on 2026-11-06.
+jiwer==4.0.0 --hash=sha256:7efaf0bd336b095d99ddef9dd67e1ee829d75d58aa2a81d9639870b01d6d95ea
+rapidfuzz==3.14.3 --hash=sha256:1ec0c8c0c3d4f97ced46b2e191e883f8c82dbbf6d5ebc1842366d7eff13cd5a6
+click==8.3.1 --hash=sha256:981153a64e25f12d547d3426c367a4857371575ee7ad18df2a6183ab0545b2a6
