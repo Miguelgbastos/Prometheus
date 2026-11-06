@@ -140,8 +140,8 @@ ou usar gravações privadas em avaliação/treinamento sem escopo autorizado.
   acrescentada depois: 1.179 casos, 4.716 comparações de totais sem divergência,
   4.568 taxas concordantes e 148 taxas explicitamente não comparáveis por
   referência vazia. Diferenças de alinhamento documentadas; dez testes do
-  comparador aprovados localmente e no GitHub. Referência humana e linha de base real
-  permanecem pendentes; tarefa ainda aberta. Ver
+  comparador aprovados localmente e no GitHub. Referência humana e linha de
+  base real permanecem pendentes; tarefa ainda aberta.
   CI da comparação externa (`daea07f`, execução `42275991914`) aprovada:
   relatórios local/remoto idênticos, build Mac e 39 testes iOS aprovados,
   sem falhas/skips/avisos de execução. Ver
