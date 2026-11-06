@@ -81,11 +81,12 @@ peso numérico e grande impacto na ação sugerida; AI-01/02/04 continuam
 exigindo revisão de evidência. DER e análise de confusão de vozes devem
 acompanhar a avaliação textual na mesma amostra, sem somar métricas distintas.
 
-Essa busca é um controle interno, **não uma comparação com biblioteca externa**
-nem com anotação de reuniões reais. ML-02 permanece aberta para conformance
-externa de WER/CER com as mesmas convenções, referência humana autorizada e
-linha de base real. A conformance externa de DER já registrada é separada e
-não valida WER/CER por associação.
+Essa busca é um controle interno, não uma anotação de reuniões reais.
+A etapa seguinte acrescentou [comparação externa com JiWER fixado](TRANSCRIPTION-CONFORMANCE-2026-11-06.md),
+com as mesmas convenções de entrada e diferenças explícitas de alinhamento e
+referência vazia. ML-02 permanece aberta para referência humana autorizada e
+linha de base real. A conformidade externa de DER é separada e não valida
+WER/CER por associação.
 
 A CI executa esses testes com fixtures sintéticas. Também passa a conferir o
 resumo do `.xcresult` do iOS: no mínimo 39 testes aprovados, zero falhas, testes

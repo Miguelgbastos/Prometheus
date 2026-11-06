@@ -136,9 +136,16 @@ ou usar gravações privadas em avaliação/treinamento sem escopo autorizado.
   referência declarados não comparáveis. [Evidência e limites](DIARIZATION-CONFORMANCE-2026-11-06.md).
   WER/CER agora têm medidor offline limitado, políticas explícitas e contagens
   agregadas sem texto. 13 testes sintéticos aprovados, incluindo 961 pares
-  comparados com busca em grafo. Isso não é comparação externa nem qualidade
-  real: referência humana, linha de base e conformance externa de WER/CER
+  comparados com busca em grafo. A comparação externa com JiWER 4.0.0 foi
+  acrescentada depois: 1.179 casos, 4.716 comparações de totais sem divergência,
+  4.568 taxas concordantes e 148 taxas explicitamente não comparáveis por
+  referência vazia. Diferenças de alinhamento documentadas; dez testes do
+  comparador aprovados localmente e no GitHub. Referência humana e linha de base real
   permanecem pendentes; tarefa ainda aberta. Ver
+  CI da comparação externa (`daea07f`, execução `42275991914`) aprovada:
+  relatórios local/remoto idênticos, build Mac e 39 testes iOS aprovados,
+  sem falhas/skips/avisos de execução. Ver
+  [comparação externa](TRANSCRIPTION-CONFORMANCE-2026-11-06.md) e
   [avaliação de transcrição](TRANSCRIPTION-EVALUATION-2026-11-06.md).
   CI do commit `697eb00` aprovada: 13 regressões WER/CER, build Mac e 39 testes
   iOS (66 execuções incluindo parâmetros), sem falhas/skips/avisos de execução.

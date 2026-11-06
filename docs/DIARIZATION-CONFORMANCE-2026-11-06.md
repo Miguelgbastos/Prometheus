@@ -77,7 +77,9 @@ de collar/UEM. Precisão/recall de sobreposição do relatório Swift não foram
 comparados por esse runner, que cobre os componentes de DER.
 
 ML-01 continua exigindo referência humana independente e autorizada. ML-02
-permanece aberta para linha de base real, WER/CER e análise de confusão/
-split/merge em dados representativos. ML-03 a ML-05 não foram encerradas por
+permanece aberta para linha de base real de texto/vozes e análise de confusão/
+split/merge em dados representativos. O medidor textual e sua comparação
+externa foram acrescentados em [registro próprio](TRANSCRIPTION-CONFORMANCE-2026-11-06.md);
+isso não mede qualidade em reuniões reais. ML-03 a ML-05 não foram encerradas por
 acerto do avaliador. Nenhum áudio pessoal foi aberto ou enviado; modelos,
 parâmetros de clustering, captura e versão distribuída do app não mudaram.

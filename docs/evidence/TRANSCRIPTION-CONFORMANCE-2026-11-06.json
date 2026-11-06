@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "passed": true,
+  "syntheticCases": 1179,
+  "componentComparisons": 4716,
+  "rateComparisons": 4568,
+  "undefinedRateComparisonsSkipped": 148,
+  "uniqueAlignmentComponentComparisons": 44,
+  "ambiguousAlignmentCountDifferences": {
+    "word": 240,
+    "character": 109
+  },
+  "mismatches": [],
+  "policies": [
+    "literal",
+    "speech"
+  ],
+  "seed": 20261106,
+  "referenceVersions": {
+    "jiwer": "4.0.0",
+    "rapidfuzz": "3.14.3",
+    "click": "8.3.1"
+  },
+  "pythonVersion": "3.14.6",
+  "unicodeVersion": "16.0.0",
+  "normalizationCheckedIndependently": false,
+  "zeroReferenceRatePolicy": "project: null; JiWER 4: zero or insertion count; only counts compared",
+  "sourcesSHA256": {
+    "transcription_error.py": "314a35995ab7f71507003996af050b30c09409625b32f6eb664e3fb44384ce8c",
+    "check_transcription_conformance.py": "6ec81c1a84d372dce367417224b720ff091c93a6478fdb092d3e99ac5b0dfadf",
+    "wer-reference-requirements.txt": "4d723fc2455bbc58281d6c9bd470471afa2d87a48fc5879cadc312542d698c42"
+  },
+  "realAudioEvaluated": false,
+  "transcriptContentIncluded": false,
+  "verifiedOn": "2026-11-06",
+  "unitTestsPassed": 10,
+  "ci": {
+    "commit": "daea07fbeee53984fc0a61cef8c393fdfcf7d611",
+    "runURL": "https://github.com/Miguelgbastos/Prometheus/actions/runs/42275991914",
+    "conclusion": "success",
+    "jobs": [
+      {
+        "name": "iPhone and iPad build and selected regression tests",
+        "conclusion": "success"
+      },
+      {
+        "name": "Mac build and synthetic checks",
+        "conclusion": "success"
+      }
+    ],
+    "iOSPassedTests": 39,
+    "iOSTestExecutionsIncludingParameters": 66,
+    "iOSFailedTests": 0,
+    "iOSSkippedTests": 0,
+    "iOSRuntimeWarnings": [],
+    "localAndRemoteReferenceReportsIdentical": true
+  }
+}
