@@ -189,6 +189,13 @@ ou usar gravações privadas em avaliação/treinamento sem escopo autorizado.
 ## K. Engenharia e distribuição — P0/P1
 
 - [ ] **REL-01 — Salvar e rastrear o conjunto atual no GitHub — P0.** Revisar as alterações locais pendentes e publicar commits identificáveis. Aceite: fonte/testes/docs das versões entregues rastreáveis; áudios, modelos, backups, perfis e segredos fora do Git.
+
+  Avanço em 05/11: fonte/testes/docs publicados em `e49b854` na branch
+  `pr1-current-state-audit`, tag `testflight/mac-1.0-9`, ambos conferidos no
+  remoto privado. Fonte do Mac (9) corresponde ao manifesto. O rastreio
+  retrospectivo completo do iOS (6) não foi comprovado pelo archive/símbolos;
+  permanece aberto, sem inventar checksum histórico. Ver
+  [registro da entrega](../Release/STATUS-2026-11-05.md).
 - [ ] **REL-02 — Consolidar CI — P1.** Auditar eventual configuração externa e versionar checks no repositório. Aceite: builds iOS/Mac e testes relevantes executados automaticamente, falhas visíveis e envio para a Apple separado das verificações; nenhum dado pessoal em fixtures.
 - [ ] **REL-03 — Validar atualização e migrações — P1.** Conferir upgrade de betas anteriores, compatibilidade de envelopes/checkpoints e recuperação em falha de schema. Aceite: preservar biblioteca/originais; não exigir desinstalação para tratar erro comum de atualização.
 - [ ] **REL-04 — Revisar distribuição de modelos/dependências — P1.** Conferir licenças, versões, assets baixados, manifestos de privacidade e entitlements. Aceite: documentação e pacote refletem o que realmente é incluído/baixado e enviado.
