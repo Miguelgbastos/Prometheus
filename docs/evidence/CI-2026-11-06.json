@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "verifiedOn": "2026-11-06",
+  "commit": "861e55b869ea932376858465b12c05aba66d7174",
+  "runURL": "https://github.com/Miguelgbastos/Prometheus/actions/runs/42271368962",
+  "conclusion": "success",
+  "jobs": [
+    {
+      "name": "iPhone and iPad build and selected regression tests",
+      "conclusion": "success",
+      "startedAt": "2026-11-06T18:30:47Z",
+      "completedAt": "2026-11-06T18:37:55Z"
+    },
+    {
+      "name": "Mac build and synthetic checks",
+      "conclusion": "success",
+      "startedAt": "2026-11-06T18:30:47Z",
+      "completedAt": "2026-11-06T18:35:24Z"
+    }
+  ],
+  "iOS": {
+    "result": "Passed",
+    "testCount": 39,
+    "passedTests": 39,
+    "parameterizedRuns": 66,
+    "failedTests": 0,
+    "skippedTests": 0,
+    "runtimeWarnings": [],
+    "platform": "iOS Simulator",
+    "osVersion": "27.2"
+  },
+  "mac": {
+    "configuration": "Release",
+    "architecture": "arm64",
+    "buildSucceeded": true,
+    "syntheticChecksPassed": true
+  },
+  "privateAudioUsed": false,
+  "appleUploadPerformed": false,
+  "realDeviceSyncCertified": false
+}

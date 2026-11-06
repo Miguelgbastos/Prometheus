@@ -2,7 +2,7 @@
 
 Última atualização: 06/11/2026.
 
-Estado atual: 78 tarefas detalhadas, 3 concluídas (GOV-01/02/03) e 75 abertas.
+Estado atual: 78 tarefas detalhadas, 4 concluídas (GOV-01/02/03 e REL-02) e 74 abertas.
 
 Levantamento inicial conferido no código e nas entregas até 04/11/2026;
 avanços posteriores são datados nas respectivas tarefas. Este documento é o
@@ -201,7 +201,23 @@ ou usar gravações privadas em avaliação/treinamento sem escopo autorizado.
   retrospectivo completo do iOS (6) não foi comprovado pelo archive/símbolos;
   permanece aberto, sem inventar checksum histórico. Ver
   [registro da entrega](../Release/STATUS-2026-11-05.md).
-- [ ] **REL-02 — Consolidar CI — P1.** Auditar eventual configuração externa e versionar checks no repositório. Aceite: builds iOS/Mac e testes relevantes executados automaticamente, falhas visíveis e envio para a Apple separado das verificações; nenhum dado pessoal em fixtures.
+
+  Avanço em 06/11: próximas preparações passam a registrar/verificar fontes e
+  recursos antes/depois da compilação; 14 testes sintéticos aprovados. Os
+  schemes iOS/Mac agora são compartilhados e reconhecidos pelo Xcode. Isso
+  previne novas lacunas, sem encerrar a lacuna histórica do iOS (6).
+- [x] **REL-02 — Consolidar CI — P1.** Auditar eventual configuração externa e versionar checks no repositório. Aceite: builds iOS/Mac e testes relevantes executados automaticamente, falhas visíveis e envio para a Apple separado das verificações; nenhum dado pessoal em fixtures.
+
+  Avanço em 06/11: workflow ARM64 publicado, com jobs iOS/Mac, ações fixadas
+  por SHA, permissões somente leitura e resultados retidos por sete dias.
+  Xcode Cloud consultado após login: tela inicial, sem produtos/workflows
+  listados nessa equipe. Primeira execução detectou runtime iOS ausente;
+  instalação explícita e seleção de modelo compatível adicionadas. Build Mac
+  limitado a arm64 também nos pacotes. Execução remota `42271368962`, commit
+  `861e55b`, aprovada: Mac Release e regressões sintéticas; iOS com 39 testes
+  (66 execuções parametrizadas), zero falhas, skips e avisos de execução.
+  Encerrada a automação, sem certificar áudio/iCloud reais ou distribuir app.
+  Ver [registro de CI](CI-2026-11-06.md).
 - [ ] **REL-03 — Validar atualização e migrações — P1.** Conferir upgrade de betas anteriores, compatibilidade de envelopes/checkpoints e recuperação em falha de schema. Aceite: preservar biblioteca/originais; não exigir desinstalação para tratar erro comum de atualização.
 - [ ] **REL-04 — Revisar distribuição de modelos/dependências — P1.** Conferir licenças, versões, assets baixados, manifestos de privacidade e entitlements. Aceite: documentação e pacote refletem o que realmente é incluído/baixado e enviado.
 - [ ] **REL-05 — Preparar piloto externo — P1, condicionado à decisão do produto.** Definir público, cenários e feedback sem conteúdo sensível. Aceite: builds aprovados para esse canal e apenas participantes autorizados convidados; o grupo atual continua interno até nova autorização.
