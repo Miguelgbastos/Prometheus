@@ -140,6 +140,8 @@ ou usar gravações privadas em avaliação/treinamento sem escopo autorizado.
   real: referência humana, linha de base e conformance externa de WER/CER
   permanecem pendentes; tarefa ainda aberta. Ver
   [avaliação de transcrição](TRANSCRIPTION-EVALUATION-2026-11-06.md).
+  CI do commit `697eb00` aprovada: 13 regressões WER/CER, build Mac e 39 testes
+  iOS (66 execuções incluindo parâmetros), sem falhas/skips/avisos de execução.
 - [ ] **ML-03 — Ajustar clustering com base na medição — P0.** Avaliar limiares, ligação entre janelas e estabilidade de identidade. Aceite: comparação antes/depois sobre referência separada, sem impor quantidade de pessoas; sem chamar similaridade acústica de probabilidade calibrada.
 - [ ] **ML-04 — Avaliar as trilhas separadas do Mac — P0.** Preparar áudio por fonte, tratar eco e sobreposição e comparar com a cópia combinada. Aceite: ganho medido; um canal remoto com várias pessoas não é forçado a um falante, nem microfone é tratado como identidade garantida.
 - [ ] **ML-05 — Revisar o alinhamento fala/texto — P0.** Conferir palavras/frases próximas de mudanças de voz e tempos de reprodução. Aceite: não misturar duas pessoas num parágrafo apenas para reduzir o número de blocos; revisão manual e evidência conservadas.

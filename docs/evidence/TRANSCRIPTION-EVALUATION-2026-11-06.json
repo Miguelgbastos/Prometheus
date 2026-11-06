@@ -75,5 +75,26 @@
       },
       "transcriptContentIncluded": false
     }
+  },
+  "ci": {
+    "commit": "697eb00f5dae3e8a5d5e3cefba07fe4b688af542",
+    "runURL": "https://github.com/Miguelgbastos/Prometheus/actions/runs/42273483729",
+    "conclusion": "success",
+    "jobs": [
+      {
+        "name": "Mac build and synthetic checks",
+        "conclusion": "success"
+      },
+      {
+        "name": "iPhone and iPad build and selected regression tests",
+        "conclusion": "success"
+      }
+    ],
+    "iOSPassedTests": 39,
+    "iOSTestExecutionsIncludingParameters": 66,
+    "iOSFailedTests": 0,
+    "iOSSkippedTests": 0,
+    "iOSRuntimeWarnings": [],
+    "transcriptionErrorTestsPassed": 13
   }
 }

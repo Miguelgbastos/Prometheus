@@ -75,6 +75,12 @@ entrada malformada e ausência de texto nos resultados/erros. O teste exaustivo
 compara 961 pares de sequências binárias com busca em grafo independente da
 recorrência dinâmica e confere as identidades das contagens S/D/I/acertos.
 
+WER/CER medem diferenças de texto, não fidelidade semântica do resumo ou
+atribuição de palavras a falantes. Uma única negação perdida pode ter baixo
+peso numérico e grande impacto na ação sugerida; AI-01/02/04 continuam
+exigindo revisão de evidência. DER e análise de confusão de vozes devem
+acompanhar a avaliação textual na mesma amostra, sem somar métricas distintas.
+
 Essa busca é um controle interno, **não uma comparação com biblioteca externa**
 nem com anotação de reuniões reais. ML-02 permanece aberta para conformance
 externa de WER/CER com as mesmas convenções, referência humana autorizada e
@@ -90,3 +96,12 @@ não pode ser aprovado apenas pelo retorno do comando.
 inclui checksums dos dois arquivos avaliados, contagens e convenções. Não
 contém o texto das fixtures. Os exemplos usados são sintéticos e não
 representam uma taxa de erro medida do Prometheus.
+
+## Entrega e CI
+
+Commit de código `697eb00`, [execução 42273483729](https://github.com/Miguelgbastos/Prometheus/actions/runs/42273483729),
+aprovada: 13 regressões WER/CER no Mac, demais regressões sintéticas e build
+Mac Release arm64; iOS com 39 testes (66 execuções incluindo parâmetros), zero
+falhas, skips ou avisos de execução. O novo gate leu o resumo do `.xcresult` e
+aprovou a quantidade esperada. Nenhum upload Apple ou atualização do app foi
+feito, pois esta entrega altera ferramentas de avaliação e CI.
