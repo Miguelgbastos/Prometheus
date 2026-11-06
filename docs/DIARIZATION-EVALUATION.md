@@ -6,6 +6,11 @@ rotulada, além do teste de atribuição de um único falante já existente.
 Não carrega modelos, não abre áudio, não altera checkpoints e não usa rede.
 Não foi executada avaliação humana de uma reunião privada nesta entrega.
 
+Atualização de 06/11/2026: comparação independente com md-eval 22 aprovada
+em 214 casos sintéticos. Dois controles sem referência falada são declarados
+não comparáveis, sem serem contados como concordância. Comandos, versão fixada,
+escopo e limites em [DIARIZATION-CONFORMANCE](DIARIZATION-CONFORMANCE-2026-11-06.md).
+
 ## Execução
 
 No diretório do projeto, em um Mac com Xcode e Swift 6:
@@ -76,7 +81,8 @@ mas ainda não decodifica o banco SwiftData ou seu checkpoint bruto no iPhone.
 
 As convenções seguem a avaliação com sobreposição e sem collar descrita em
 [dscore](https://github.com/nryant/dscore/blob/master/README.md). Esta implementação
-é independente e não substitui uma comparação de conformidade com md-eval/dscore.
+é independente; a comparação com md-eval/dscore agora está registrada no
+relatório de conformidade acima, para os casos e convenções especificados.
 Não há threshold de aprovação automático nem ajuste de parâmetros do modelo.
 
 ## Verificação e próximo gate
@@ -87,6 +93,7 @@ duplicados, entradas inválidas e ausência de rótulos no relatório. O otimiza
 foi comparado com busca exaustiva independente em 120 matrizes de até seis vozes.
 
 O próximo gate exige uma amostra autorizada e rotulada, com escuta independente,
-e a comparação com um avaliador de referência. Testes sintéticos da fórmula não
+e avaliação representativa de áudio. A conformidade sintética com o avaliador
+de referência está documentada, mas não mede acurácia do modelo. Testes sintéticos não
 certificam a identificação dos participantes em reuniões reais nem mudam as
 gravações já salvas.

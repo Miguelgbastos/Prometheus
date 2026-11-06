@@ -1,6 +1,6 @@
 # Roadmap de tarefas pendentes — Prometheus
 
-Última atualização: 05/11/2026.
+Última atualização: 06/11/2026.
 
 Estado atual: 78 tarefas detalhadas, 3 concluídas (GOV-01/02/03) e 75 abertas.
 
@@ -130,6 +130,11 @@ ou usar gravações privadas em avaliação/treinamento sem escopo autorizado.
 
 - [ ] **ML-01 — Preparar referência humana independente — P0.** Selecionar amostra autorizada, rotular quem falou e quando, incluindo silêncio e sobreposição, sem copiar a previsão automática. Aceite: escopo/permissão e revisão registrados; nomes reais dispensáveis; dados privados fora do Git.
 - [ ] **ML-02 — Medir a linha de base — P0.** Medir erros de palavras/caracteres e de diarização, confusão entre pessoas, divisões/mesclas e sobreposição. Aceite: avaliação reproduzível e comparação do avaliador com referência externa; contagem correta sozinha não aprova qualidade.
+
+  Avanço em 06/11: conformidade do medidor DER com md-eval 22 aprovada em
+  214 controles sintéticos, sem divergências; dois casos sem fala de
+  referência declarados não comparáveis. [Evidência e limites](DIARIZATION-CONFORMANCE-2026-11-06.md).
+  Linha de base real e WER/CER permanecem pendentes; tarefa ainda aberta.
 - [ ] **ML-03 — Ajustar clustering com base na medição — P0.** Avaliar limiares, ligação entre janelas e estabilidade de identidade. Aceite: comparação antes/depois sobre referência separada, sem impor quantidade de pessoas; sem chamar similaridade acústica de probabilidade calibrada.
 - [ ] **ML-04 — Avaliar as trilhas separadas do Mac — P0.** Preparar áudio por fonte, tratar eco e sobreposição e comparar com a cópia combinada. Aceite: ganho medido; um canal remoto com várias pessoas não é forçado a um falante, nem microfone é tratado como identidade garantida.
 - [ ] **ML-05 — Revisar o alinhamento fala/texto — P0.** Conferir palavras/frases próximas de mudanças de voz e tempos de reprodução. Aceite: não misturar duas pessoas num parágrafo apenas para reduzir o número de blocos; revisão manual e evidência conservadas.

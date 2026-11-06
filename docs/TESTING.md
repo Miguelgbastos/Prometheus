@@ -1,5 +1,16 @@
 # Testes
 
+## Conformidade do medidor DER — 06/11/2026
+
+- 214 controles sintéticos concordaram com md-eval 22 fixado por revisão e
+  SHA-256, incluindo fronteiras decimais e sobreposição. Dois casos sem fala
+  de referência são explicitamente não comparáveis e não entram nessa contagem.
+- Seis testes Python do runner e regressões Swift do medidor/checkpoint
+  passaram, incluindo os 120 controles exaustivos de atribuição.
+- Somente ferramenta de avaliação: sem mudanças em modelos ou app distribuído,
+  sem áudio privado ou medição de acurácia real. Detalhes em
+  [DIARIZATION-CONFORMANCE](DIARIZATION-CONFORMANCE-2026-11-06.md).
+
 ## Exclusão durável e isolamento de CloudKit — 05/11/2026
 
 - Mac: regressão reproduzida antes do ajuste e aprovada depois para limpeza

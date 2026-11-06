@@ -1,0 +1,32 @@
+{
+  "collarSeconds": 0,
+  "componentToleranceSeconds": 1e-06,
+  "implementationSourceSHA256": {
+    "MacChecks/AcousticReferenceEvaluation.swift": "13bcbe227d69d538273be7e6e38027cbb7d917a6a55bcb818705d38b69a09570",
+    "MacChecks/DiarizationCheckpointEvaluation.swift": "f1a61f99e189ef6159854170d79ee5761b8f2cfcace307beaeb180fb8e946540",
+    "MacChecks/DiarizationErrorEvaluation.swift": "a14d9b9e3b3f2aa43594b8a0f5e19e9de3f380af2a0279c36a7c480d20ed5271",
+    "MacChecks/DiarizationErrorTool.swift": "fbcb39e0ef1dd4b035c0ce6af1661c787e4040410be682fe9e0bb72e943fd5d7",
+    "MacChecks/check-der-conformance.py": "46aa40c26dfdc9c0cfcd2c194458e963d4fdd82834ee011a6f9f9d3d1c4359ac",
+    "MacChecks/test_der_conformance.py": "dcd7414cc3d7674a83af174e33ff84b5ef8a44ac583e32b88c91e3d8ece33e7b"
+  },
+  "mismatches": [],
+  "notCompared": [
+    {
+      "reason": "md-eval has no summary without reference speech",
+      "syntheticCase": "empty_reference"
+    },
+    {
+      "reason": "md-eval has no summary without reference speech",
+      "syntheticCase": "silence"
+    }
+  ],
+  "observedDate": "2026-11-06",
+  "overlapIncluded": true,
+  "passed": true,
+  "realAudioEvaluated": false,
+  "reference": "md-eval-22.pl / dscore",
+  "referenceRevision": "e02f949ac6592279300a2c33d03daf9e0c12fd27",
+  "referenceSHA256": "872aa955cbc3d57e6d4fd6fe2e699791739c1cb716cc89105bb4717415b9400d",
+  "schemaVersion": 1,
+  "syntheticCases": 214
+}
