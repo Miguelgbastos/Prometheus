@@ -1,0 +1,113 @@
+name: Apple builds and regression checks
+
+on:
+  push:
+    branches: [main, pr1-current-state-audit]
+    paths-ignore: ['docs/**', 'ROADMAP.md', 'Release/STATUS-*.md']
+  pull_request:
+    paths-ignore: ['docs/**', 'ROADMAP.md', 'Release/STATUS-*.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+
+jobs:
+  mac:
+    name: Mac build and synthetic checks
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Confirm SDK and architecture
+        run: |
+          mkdir -p build/ci
+          test "$(uname -m)" = arm64
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
+      - name: Regression checks without accounts or private recordings
+        run: |
+          python3 Release/test-artifact.py > build/ci/artifact-checks.log 2>&1
+          python3 -m unittest discover -s Release -p test_source_manifest.py -v > build/ci/source-manifest.log 2>&1
+          python3 -m unittest discover -s MacChecks -p test_der_conformance.py -v > build/ci/der-runner.log 2>&1
+          bash MacChecks/run-diarization-error-checks.sh > build/ci/der-swift.log 2>&1
+          python3 MacChecks/check-der-conformance.py --fetch-reference > build/ci/der-conformance.json 2> build/ci/der-conformance-error.log
+          bash MacChecks/run-deletion-checks.sh > build/ci/deletion.log 2>&1
+          bash MacChecks/run-metadata-sync-checks.sh > build/ci/metadata.log 2>&1
+          bash MacChecks/run-capture-checks.sh > build/ci/capture.log 2>&1
+      - name: Build Mac without distribution signing
+        run: >-
+          xcodebuild -project Presenca.xcodeproj -scheme 'Prometheus Mac'
+          -configuration Release -destination 'platform=macOS,arch=arm64'
+          -derivedDataPath build/ci/mac-derived -jobs 2
+          -disableAutomaticPackageResolution -skipPackageUpdates
+          CODE_SIGNING_ALLOWED=NO build > build/ci/mac-build.log 2>&1
+      - name: Keep diagnostic results
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: mac-check-results
+          path: |
+            build/ci/*.log
+            build/ci/*.json
+          retention-days: 7
+          if-no-files-found: warn
+
+  ios:
+    name: iPhone and iPad build and selected regression tests
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Prepare isolated simulator
+        run: |
+          mkdir -p build/ci
+          xcodebuild -version
+          python3 - <<'PY'
+          import json, os, subprocess
+          data = json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', 'runtimes', '--json']))
+          matches = [r['identifier'] for r in data['runtimes'] if r.get('isAvailable') and r['version'] == '27.2' and r['identifier'].startswith('com.apple.CoreSimulator.SimRuntime.iOS-')]
+          assert len(matches) == 1, 'An available iOS 27.2 runtime is required.'
+          device = subprocess.check_output(['xcrun', 'simctl', 'create', 'Prometheus CI', 'com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro', matches[0]], text=True).strip()
+          with open(os.environ['GITHUB_ENV'], 'a') as output:
+              output.write(f'PROMETHEUS_CI_SIMULATOR={device}\n')
+          PY
+      - name: Test on isolated iPhone simulator
+        run: >-
+          xcodebuild -project Presenca.xcodeproj -scheme Prometheus
+          -configuration Debug -destination "platform=iOS Simulator,id=$PROMETHEUS_CI_SIMULATOR"
+          -derivedDataPath build/ci/ios-derived -jobs 2
+          -disableAutomaticPackageResolution -skipPackageUpdates
+          -parallel-testing-enabled NO -resultBundlePath build/ci/phone-tests.xcresult
+          -only-testing:PresencaTests/RecordingDeletionTests
+          -only-testing:PresencaTests/CloudPublicationSyncTests
+          -only-testing:PresencaTests/LibraryDeletionFlowTests
+          -only-testing:PresencaTests/RestoredCloudIntegrationTests
+          -only-testing:PresencaTests/MacTranscriptionImportTests
+          -only-testing:PresencaTests/AnalysisVersionConsistencyTests
+          -only-testing:PresencaTests/MeetingVersionSelectionTests
+          -only-testing:PresencaTests/TabletLibraryLayoutTests
+          CODE_SIGNING_ALLOWED=NO test > build/ci/phone-tests.log 2>&1
+      - name: Keep diagnostic results
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ios-check-results
+          path: |
+            build/ci/*.log
+            build/ci/*.xcresult
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Remove temporary simulator
+        if: always() && env.PROMETHEUS_CI_SIMULATOR != ''
+        run: xcrun simctl delete "$PROMETHEUS_CI_SIMULATOR"

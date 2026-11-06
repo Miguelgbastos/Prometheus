@@ -114,3 +114,27 @@ equipe herdada do projeto e análise de localização habilitada. A consulta de
 settings para `archive` confirmou `ARCHS_STANDARD = arm64`, `ARCHS = arm64`,
 `ONLY_ACTIVE_ARCH = NO` e a equipe pessoal no target Mac. O script mantém
 `ARCHS=arm64` explícito também para as dependências.
+
+## Registro de fontes nas próximas preparações
+
+`archive.sh` grava `source-manifest.json` antes da compilação e verifica o
+mesmo inventário depois, antes de validar o artefato. Alterações, adições e
+remoções em fontes, recursos, projeto, schemes compartilhados, resolução de
+pacotes e ferramentas de distribuição interrompem a preparação. O registro
+contém caminhos relativos, tamanhos e SHA-256; não copia conteúdo ou áudio.
+Uma preparação existente nunca é sobrescrita.
+
+Antes de exportar ou enviar uma preparação nova, confira novamente:
+
+```sh
+python3 Release/source-manifest.py verify build/releases/mac-N/source-manifest.json
+```
+
+Troque `mac-N` pela pasta efetivamente preparada. Essa verificação compara
+as entradas atuais com as registradas; não certifica assinatura, publicação,
+reprodutibilidade binária ou todo o estado externo do compilador. Snapshots
+antes/depois também não detectam uma edição temporária revertida durante a
+compilação. O checkout isolado da CI complementa essa proteção. A ferramenta
+não reconstrói retrospectivamente a procedência exata do iOS (6), que continua
+pendente. Os 14 testes usam apenas arquivos sintéticos, inclusive para conferir
+que o wrapper para quando uma entrada muda durante a compilação.
