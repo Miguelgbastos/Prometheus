@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "verifiedOn": "2026-11-06",
+  "syntheticOnly": true,
+  "realAudioEvaluated": false,
+  "externalReferenceCompared": false,
+  "unitTestsPassed": 13,
+  "exhaustiveSequencePairs": 961,
+  "sources": {
+    "MacChecks/transcription_error.py": "314a35995ab7f71507003996af050b30c09409625b32f6eb664e3fb44384ce8c",
+    "MacChecks/test_transcription_error.py": "4cfdf77846748b96f27a800df47bcd5019d4242071cfeec57b8aeca12291a8a5"
+  },
+  "reports": {
+    "literal": {
+      "schemaVersion": 1,
+      "evaluatorVersion": "wer-cer-v1",
+      "normalization": "literal",
+      "unicodeVersion": "16.0.0",
+      "aggregation": "sum-segment-errors-divided-by-sum-reference-units",
+      "characterUnit": "unicode-code-point-including-normalized-spaces",
+      "alignment": "unit-cost; ties match-substitution-deletion-insertion; no cross-segment alignment",
+      "segmentCount": 6,
+      "emptyReferenceSegments": 1,
+      "word": {
+        "referenceUnits": 10,
+        "hypothesisUnits": 10,
+        "errors": 8,
+        "substitutions": 4,
+        "deletions": 2,
+        "insertions": 2,
+        "matches": 4,
+        "errorRate": 0.8
+      },
+      "character": {
+        "referenceUnits": 50,
+        "hypothesisUnits": 48,
+        "errors": 36,
+        "substitutions": 8,
+        "deletions": 15,
+        "insertions": 13,
+        "matches": 27,
+        "errorRate": 0.72
+      },
+      "transcriptContentIncluded": false
+    },
+    "speech": {
+      "schemaVersion": 1,
+      "evaluatorVersion": "wer-cer-v1",
+      "normalization": "speech",
+      "unicodeVersion": "16.0.0",
+      "aggregation": "sum-segment-errors-divided-by-sum-reference-units",
+      "characterUnit": "unicode-code-point-including-normalized-spaces",
+      "alignment": "unit-cost; ties match-substitution-deletion-insertion; no cross-segment alignment",
+      "segmentCount": 6,
+      "emptyReferenceSegments": 1,
+      "word": {
+        "referenceUnits": 10,
+        "hypothesisUnits": 10,
+        "errors": 7,
+        "substitutions": 3,
+        "deletions": 2,
+        "insertions": 2,
+        "matches": 5,
+        "errorRate": 0.7
+      },
+      "character": {
+        "referenceUnits": 49,
+        "hypothesisUnits": 47,
+        "errors": 32,
+        "substitutions": 4,
+        "deletions": 15,
+        "insertions": 13,
+        "matches": 30,
+        "errorRate": 0.6530612244897959
+      },
+      "transcriptContentIncluded": false
+    }
+  }
+}

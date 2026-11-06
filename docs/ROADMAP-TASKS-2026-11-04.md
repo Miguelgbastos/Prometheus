@@ -134,7 +134,12 @@ ou usar gravações privadas em avaliação/treinamento sem escopo autorizado.
   Avanço em 06/11: conformidade do medidor DER com md-eval 22 aprovada em
   214 controles sintéticos, sem divergências; dois casos sem fala de
   referência declarados não comparáveis. [Evidência e limites](DIARIZATION-CONFORMANCE-2026-11-06.md).
-  Linha de base real e WER/CER permanecem pendentes; tarefa ainda aberta.
+  WER/CER agora têm medidor offline limitado, políticas explícitas e contagens
+  agregadas sem texto. 13 testes sintéticos aprovados, incluindo 961 pares
+  comparados com busca em grafo. Isso não é comparação externa nem qualidade
+  real: referência humana, linha de base e conformance externa de WER/CER
+  permanecem pendentes; tarefa ainda aberta. Ver
+  [avaliação de transcrição](TRANSCRIPTION-EVALUATION-2026-11-06.md).
 - [ ] **ML-03 — Ajustar clustering com base na medição — P0.** Avaliar limiares, ligação entre janelas e estabilidade de identidade. Aceite: comparação antes/depois sobre referência separada, sem impor quantidade de pessoas; sem chamar similaridade acústica de probabilidade calibrada.
 - [ ] **ML-04 — Avaliar as trilhas separadas do Mac — P0.** Preparar áudio por fonte, tratar eco e sobreposição e comparar com a cópia combinada. Aceite: ganho medido; um canal remoto com várias pessoas não é forçado a um falante, nem microfone é tratado como identidade garantida.
 - [ ] **ML-05 — Revisar o alinhamento fala/texto — P0.** Conferir palavras/frases próximas de mudanças de voz e tempos de reprodução. Aceite: não misturar duas pessoas num parágrafo apenas para reduzir o número de blocos; revisão manual e evidência conservadas.

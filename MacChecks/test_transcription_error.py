@@ -1,3 +1,4 @@
+import io
 import itertools
 import json
 from pathlib import Path
@@ -118,6 +119,12 @@ class TranscriptionErrorTests(unittest.TestCase):
             path = Path(directory)/'input.json'
             path.write_text('{"schemaVersion":1,"schemaVersion":1,"items":[]}')
             with self.assertRaises(wer.EvaluationError): wer.read_input(path)
+            with patch.object(Path, 'open') as opening:
+                opening.return_value.__enter__.return_value = io.BytesIO(b'x' * 20)
+                with patch.object(wer, 'MAX_BYTES', 10), patch.object(Path, 'stat') as stat:
+                    stat.return_value.st_size = 1
+                    stat.return_value.st_mode = 0o100600
+                    with self.assertRaises(wer.EvaluationError): wer.read_input(path)
             link = Path(directory)/'link.json'; link.symlink_to(path)
             with self.assertRaises(wer.EvaluationError): wer.read_input(link)
             with patch.object(wer, 'MAX_BYTES', 1), self.assertRaises(wer.EvaluationError): wer.read_input(path)
