@@ -38,6 +38,7 @@ jobs:
           python3 Release/test-artifact.py > build/ci/artifact-checks.log 2>&1
           python3 -m unittest discover -s Release -p test_source_manifest.py -v > build/ci/source-manifest.log 2>&1
           python3 -m unittest discover -s MacChecks -p test_der_conformance.py -v > build/ci/der-runner.log 2>&1
+          python3 -m unittest discover -s MacChecks -p test_transcription_error.py -v > build/ci/transcription-error.log 2>&1
           bash MacChecks/run-diarization-error-checks.sh > build/ci/der-swift.log 2>&1
           python3 MacChecks/check-der-conformance.py --fetch-reference > build/ci/der-conformance.json 2> build/ci/der-conformance-error.log
           bash MacChecks/run-deletion-checks.sh > build/ci/deletion.log 2>&1
@@ -103,6 +104,18 @@ jobs:
           -only-testing:PresencaTests/MeetingVersionSelectionTests
           -only-testing:PresencaTests/TabletLibraryLayoutTests
           CODE_SIGNING_ALLOWED=NO test > build/ci/phone-tests.log 2>&1
+      - name: Verify executed test counts and warnings
+        run: |
+          xcrun xcresulttool get test-results summary --path build/ci/phone-tests.xcresult --compact > build/ci/phone-summary.json
+          python3 - <<'PYCODE'
+          import json
+          with open('build/ci/phone-summary.json') as source:
+              result = json.load(source)
+          assert result['result'] == 'Passed', 'Test result must be Passed'
+          assert result['passedTests'] >= 39, 'Expected regression suites did not all execute'
+          assert result['failedTests'] == 0 and result['skippedTests'] == 0, 'Failures or skipped tests found'
+          assert not result['runtimeWarnings'], 'Runtime warnings found'
+          PYCODE
       - name: Keep diagnostic results
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
