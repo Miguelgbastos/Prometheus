@@ -41,7 +41,7 @@ import XCTest
             window.frame = CGRect(x: 0, y: 0, width: width, height: height)
             let content = TabletLibraryView(selectedRecordingID: selected ? recording.id : nil, initialSection: section)
                 .modelContainer(container).environment(engine).environment(ProcessingCoordinator())
-                .environment(CloudRecordingSyncCoordinator()).preferredColorScheme(scheme)
+                .environment(CloudRecordingSyncCoordinator(transport: OfflinePhoneCloudTransport())).preferredColorScheme(scheme)
                 .environment(\.locale, Locale(identifier: "pt_BR"))
                 .environment(\.horizontalSizeClass, width < 600 ? .compact : .regular)
                 .environment(\.dynamicTypeSize, name == "texto-acessivel" ? .accessibility3 : .large)

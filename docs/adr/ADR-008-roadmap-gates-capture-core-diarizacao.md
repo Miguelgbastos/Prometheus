@@ -1,6 +1,11 @@
 # ADR-008 — Roadmap orientado a gates: Capture Core e diarização
 
 **Status:** aceito · 2026-10-05
+
+> Leitura histórica: a captura da beta vigente e os limites desta proposta
+> estão reconciliados no [ADR-009](ADR-009-captura-vigente-aac.md).
+> Este ADR não comprova migração para AVAudioEngine nem execução dos testes
+> físicos dispensados no checklist atual.
 **Relaciona-se com:** ADR-001 (local-first), ADR-003 (isolamento da gravação), ADR-007 (resultados versionados).
 **Revisa parcialmente:** a invariante "o M4A original é criado uma vez" do `docs/ARCHITECTURE.md` e o trecho "preservação do M4A" do ADR-003. O áudio original passa a ser uma sessão de segmentos `.caf`; M4A só depois da finalização ou na exportação. Os documentos existentes serão atualizados no PR que implementar a mudança (PR #3), não neste.
 **Auditorias de base:** `docs/audits/CAPTURE-CURRENT-STATE.md`, `docs/audits/SWIFTDATA-CLOUDKIT-READINESS.md`, `docs/audits/TRANSCRIPTION-CURRENT-STATE.md`.

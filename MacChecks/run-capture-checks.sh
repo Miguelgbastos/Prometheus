@@ -24,5 +24,5 @@ xcrun swiftc -swift-version 6 -default-isolation MainActor \
   PrometheusMac/MacRecordingAppIntents.swift \
   PrometheusMac/CloudRecordingImport.swift PrometheusMac/MacRefinementCoordinator.swift \
   Presenca/RecordingStartButton.swift PrometheusMac/MacRecordingPanel.swift \
-  MacChecks/MacCaptureRecoveryChecks.swift MacChecks/MacExternalAudioImportChecks.swift MacChecks/MacOnlineCaptureChecks.swift MacChecks/MacCaptureChecks.swift -o "$task_binary"
+  MacChecks/CloudPublicationChecks.swift MacChecks/MacCaptureRecoveryChecks.swift MacChecks/MacExternalAudioImportChecks.swift MacChecks/MacOnlineCaptureChecks.swift MacChecks/MacCaptureChecks.swift -o "$task_binary"
 "$task_binary"

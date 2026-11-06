@@ -34,15 +34,51 @@ import Foundation
 actor EmptyCaptureCloud: MacCloudTransport {
     var online = true
     private var sent: [UUID] = []
+    private var published = Set<UUID>()
+    private var deleted = Set<UUID>()
+    private var holdPublicationID: UUID?
+    private var heldPublication: CheckedContinuation<Bool, Error>?
+    private var publicationWaiter: CheckedContinuation<Void, Never>?
+    private var destination = MacCloudPublicationScope(container: "fixture", environment: "Development", accountHash: "account-a")
+    func publicationScope() async throws -> MacCloudPublicationScope {
+        guard online else { throw URLError(.notConnectedToInternet) }; return destination
+    }
+    func isCapturePublished(_ envelope: CloudRecordingEnvelope) async throws -> Bool {
+        guard online else { throw URLError(.notConnectedToInternet) }
+        if holdPublicationID == envelope.id {
+            holdPublicationID = nil
+            return try await withCheckedThrowingContinuation {
+                heldPublication = $0; publicationWaiter?.resume(); publicationWaiter = nil
+            }
+        }
+        guard !deleted.contains(envelope.id) else { throw RecordingDeletionError.deleted }
+        return published.contains(envelope.id)
+    }
+    func changeDestination(environment: String, account: String) {
+        destination = .init(container: "fixture", environment: environment, accountHash: account)
+        published.removeAll()
+    }
+    func losePublication(_ id: UUID) { published.remove(id) }
+    func markDeleted(_ id: UUID) { deleted.insert(id); published.remove(id) }
+    func holdPublicationCheck(_ id: UUID) { holdPublicationID = id }
+    func waitForHeldPublication() async {
+        if heldPublication != nil { return }
+        await withCheckedContinuation { publicationWaiter = $0 }
+    }
+    func failHeldPublication() {
+        heldPublication?.resume(throwing: URLError(.notConnectedToInternet)); heldPublication = nil
+    }
     func uploadedCaptures() -> [UUID] { sent }
     func uploadCapture(_ envelope: CloudRecordingEnvelope, directory: URL) throws {
         guard online else { throw URLError(.notConnectedToInternet) }
+        guard !deleted.contains(envelope.id) else { throw RecordingDeletionError.deleted }
         guard envelope.originDevice == "mac", try MacAudioArtifactStore(directory: directory).matches(envelope.audio.artifacts[0]) else {
             throw MacAudioImportError.integrityMismatch
         }
         sent.append(envelope.id)
+        published.insert(envelope.id)
     }
-    func delete(_ entry: RecordingDeletionEntry) {}
+    func delete(_ entry: RecordingDeletionEntry) { markDeleted(entry.recordingID) }
     func list() throws -> [CloudRecordingEnvelope] {
         if !online { throw URLError(.notConnectedToInternet) }; return []
     }
@@ -152,7 +188,11 @@ actor EmptyCaptureCloud: MacCloudTransport {
             transcriptionDelivery: MacTranscriptionDelivery(root: root.appendingPathComponent("Delivery")),
             deletionJournal: RecordingDeletionJournal(root: root.appendingPathComponent("Deletions")),
             deletionPurger: MacRecordingDeletionPurger(root: root), localRecordingStore: restartedStore)
+        // Recibo legado pertence ao envio pré-TestFlight: não prova presença.
+        try JSONEncoder.prometheusCloudEncoder.encode(original.envelope.audio)
+            .write(to: original.directory.appendingPathComponent("cloud-upload.json"))
         await model.enableLocalRecordings()
+        precondition(model.pendingCaptureIDs.contains(original.envelope.id))
         precondition(model.localRecordingIDs == [original.envelope.id, interrupted.id])
         await model.refresh()
         precondition(Set(model.recordings.map(\.id)) == model.localRecordingIDs)
@@ -165,11 +205,58 @@ actor EmptyCaptureCloud: MacCloudTransport {
         await model.refresh()
         let repeatedUploads = await cloud.uploadedCaptures()
         precondition(repeatedUploads.count == 2)
-        let restartNeedsUpload = try await restartedStore.needsUpload(original.envelope)
+        let development = try await cloud.publicationScope()
+        let restartNeedsUpload = try await restartedStore.needsUpload(original.envelope, scope: development)
         precondition(!restartNeedsUpload)
+        await cloud.losePublication(original.envelope.id)
+        await model.refresh()
+        let repaired = await cloud.uploadedCaptures()
+        precondition(repaired.count == 3 && repaired.last == original.envelope.id)
+        await cloud.changeDestination(environment: "Production", account: "account-a")
+        let production = try await cloud.publicationScope()
+        let environmentPending = try await restartedStore.needsUpload(original.envelope, scope: production)
+        precondition(environmentPending)
+        await model.refresh()
+        let migrated = await cloud.uploadedCaptures()
+        precondition(migrated.count == 5)
+        await cloud.changeDestination(environment: "Production", account: "account-b")
+        await model.refresh()
+        let accountUploads = await cloud.uploadedCaptures()
+        precondition(accountUploads.count == 7)
+        let migratedBytes = try Data(contentsOf: original.directory.appendingPathComponent("audio.m4a"))
+        precondition(migratedBytes == data)
         await cloud.setOnline(false)
         await model.refresh()
-        precondition(model.recordings.count == 2)
+        precondition(model.recordings.count == 2 && model.pendingCaptureIDs.count == 2)
+
+        // Marcador terminal sem entrada no catálogo: a verificação direta da
+        // publicação já prova a exclusão, mesmo com snapshot vazio/antigo.
+        await cloud.setOnline(true)
+        await cloud.markDeleted(original.envelope.id)
+        let survivingBytes = try Data(contentsOf: interruptedURL)
+        await model.refresh()
+        let remoteDeletionApplied = try await RecordingDeletionJournal(root: root.appendingPathComponent("Deletions")).contains(original.envelope.id)
+        precondition(remoteDeletionApplied, "Exclusão remota não pode virar envio pendente infinito")
+        precondition(model.recordings.map(\.id) == [interrupted.id])
+        precondition(!model.pendingCaptureIDs.contains(original.envelope.id))
+        precondition(!FileManager.default.fileExists(atPath: original.directory.path))
+        let survivingBytesAfterDeletion = try Data(contentsOf: interruptedURL)
+        precondition(survivingBytesAfterDeletion == survivingBytes)
+        let uploadsAfterDeletion = await cloud.uploadedCaptures()
+        precondition(uploadsAfterDeletion.count == 7, "Não reenviar um áudio com tombstone")
+
+        // Uma consulta falha DEPOIS de a pessoa excluir a captura. O erro
+        // antigo não pode recolocar seu UUID ou mensagem na fila de envio.
+        await cloud.holdPublicationCheck(interrupted.id)
+        let latePublication = Task { await model.publishLocalRecordings() }
+        await cloud.waitForHeldPublication()
+        await model.deleteRecording(id: interrupted.id)
+        await cloud.failHeldPublication()
+        await latePublication.value
+        precondition(model.recordings.isEmpty && model.pendingCaptureIDs.isEmpty)
+        precondition(model.localRecordingIDs.isEmpty)
+        precondition(model.captureUploadMessages[interrupted.id] == nil)
+        try await CloudPublicationChecks.run()
 
         // Callback atrasado da sessão anterior não para a próxima captura.
         let oldCallback = devices[0].onUnexpectedStop

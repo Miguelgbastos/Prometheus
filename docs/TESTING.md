@@ -1,5 +1,23 @@
 # Testes
 
+## Exclusão durável e isolamento de CloudKit — 05/11/2026
+
+- Mac: regressão reproduzida antes do ajuste e aprovada depois para limpeza
+  de upload tardio após reabertura. Limite de cinco minutos, offline/retry,
+  relógio regressivo e sync pausado conferidos com relógio controlado.
+- Captura: tombstone fora do catálogo aplicado de forma durável; consulta
+  atrasada não recoloca reunião excluída na fila. Demais arquivos preservados.
+  Captura, recuperação e metadados simulados aprovados.
+- iOS Simulator 27.2: 39 testes aprovados (66 execuções com parametrização),
+  zero falhas/ignorados/avisos de execução no resultado final. Inclui os dois
+  testes da tela de exclusão que inicialmente caíam ao criar CKContainer sem
+  assinatura. Transporte offline agora é explícito nos testes locais; o
+  transporte de produção permanece inalterado.
+- Build completo Release Mac arm64 aprovado. Não houve instalação, upload,
+  acesso ao iCloud real ou alteração de gravações pessoais. A confirmação
+  real entre dispositivos continua pendente. Evidências em
+  [SYNC-DELETION-HARDENING-2026-11-05.md](SYNC-DELETION-HARDENING-2026-11-05.md).
+
 ## Backup com fontes e preparação de beta — 03/11/2026
 
 - 44 testes iOS em quatro suítes passaram no simulador iOS 27.2: backup,

@@ -148,14 +148,24 @@ nonisolated enum RecordingDeletionFiles {
 /// antigos com changeTag obsoleto não podem substituir o marcador terminal.
 nonisolated protocol RecordingDeletionDatabase: Sendable {
     func record(_ id: CKRecord.ID) async throws -> CKRecord
+    func metadata(_ id: CKRecord.ID, keys: [String]) async throws -> CKRecord
     func saveUnchanged(_ record: CKRecord) async throws
     func remove(_ id: CKRecord.ID) async throws
+}
+
+extension RecordingDeletionDatabase {
+    func metadata(_ id: CKRecord.ID, keys: [String]) async throws -> CKRecord { try await record(id) }
 }
 
 actor CloudKitRecordingDeletionDatabase: RecordingDeletionDatabase {
     private let database: CKDatabase
     init(_ database: CKDatabase) { self.database = database }
     func record(_ id: CKRecord.ID) async throws -> CKRecord { try await database.record(for: id) }
+    func metadata(_ id: CKRecord.ID, keys: [String]) async throws -> CKRecord {
+        let records = try await database.records(for: [id], desiredKeys: keys)
+        guard let result = records[id] else { throw RecordingDeletionError.conflict }
+        return try result.get()
+    }
     func saveUnchanged(_ record: CKRecord) async throws {
         let result = try await database.modifyRecords(saving: [record], deleting: [],
             savePolicy: .ifServerRecordUnchanged, atomically: false)
@@ -249,5 +259,42 @@ actor CloudRecordingDeletionTransport {
     private func remove(_ id: CKRecord.ID) async throws {
         do { try await database.remove(id) }
         catch let error as CKError where error.code == .unknownItem { return }
+    }
+}
+
+/// A confirmação pertence ao banco privado ATUAL. Recibos locais, inclusive
+/// de outra conta/ambiente, nunca provam presença remota. Não baixa CKAssets.
+actor CloudRecordingPublicationVerifier {
+    private let database: any RecordingDeletionDatabase
+    init(database: CKDatabase) { self.database = CloudKitRecordingDeletionDatabase(database) }
+    init(store: any RecordingDeletionDatabase) { database = store }
+
+    func isPublished(_ envelope: CloudRecordingEnvelope) async throws -> Bool {
+        let parentID = CloudRecordingDeletionTransport.parentID(envelope.recordingID)
+        guard let parent = try await optional(parentID, keys: ["envelope", "deletedAt"]) else { return false }
+        guard parent["deletedAt"] == nil else { throw RecordingDeletionError.deleted }
+        guard let data = parent["envelope"] as? Data, data.count <= 1_048_576,
+              let remote = try? JSONDecoder.prometheusCloudDecoder.decode(CloudRecordingEnvelope.self, from: data),
+              remote.recordingID == envelope.recordingID, remote.audio == envelope.audio,
+              remote.restoredTransferData == envelope.restoredTransferData else { return false }
+        for artifact in envelope.restoredTransferManifest?.artifacts ?? envelope.audio.artifacts {
+            guard let record = try await optional(CloudRecordingDeletionTransport.artifactID(envelope.recordingID, name: artifact.remoteName),
+                    keys: ["recording", "remoteName", "checksum", "byteCount"]),
+                  (record["recording"] as? CKRecord.Reference)?.recordID == parentID,
+                  record["remoteName"] as? String == artifact.remoteName,
+                  record["checksum"] as? String == artifact.checksum,
+                  (record["byteCount"] as? NSNumber)?.int64Value == artifact.byteCount else { return false }
+        }
+        guard let catalog = try await optional(CKRecord.ID(recordName: "prometheus-library-v1"), keys: ["recordingIDs"]),
+              (catalog["recordingIDs"] as? [String])?.contains(parentID.recordName) == true else { return false }
+        // Exclusão concorrente permanece terminal, mesmo depois de ler o catálogo.
+        guard let latest = try await optional(parentID, keys: ["deletedAt"]) else { return false }
+        guard latest["deletedAt"] == nil else { throw RecordingDeletionError.deleted }
+        return true
+    }
+
+    private func optional(_ id: CKRecord.ID, keys: [String]) async throws -> CKRecord? {
+        do { return try await database.metadata(id, keys: keys) }
+        catch let error as CKError where error.code == .unknownItem { return nil }
     }
 }

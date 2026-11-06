@@ -7,6 +7,7 @@ struct MacCaptureRecoveryView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var issues: [MacCaptureRecoveryIssue] = []
     @State private var working = false
+    @State private var showArchived = false
     @State private var message: String?
     @State private var archive: URL?
     @State private var task: Task<Void, Never>?
@@ -26,6 +27,9 @@ struct MacCaptureRecoveryView: View {
             }
             Text("Confira as sessões que não foram finalizadas. Você pode tentar recuperá-las ou exportar os arquivos para análise.")
                 .foregroundStyle(.secondary)
+            Toggle("Mostrar sessões vazias arquivadas", isOn: $showArchived)
+                .toggleStyle(.checkbox).disabled(working)
+                .onChange(of: showArchived) { Task { await reload() } }
             if issues.isEmpty {
                 ContentUnavailableView("Nenhuma sessão pendente", systemImage: "checkmark.circle",
                     description: Text("As sessões recuperáveis aparecerão aqui quando necessário."))
@@ -37,12 +41,31 @@ struct MacCaptureRecoveryView: View {
                         Text(issue.files.isEmpty ? "Nenhum arquivo regular foi encontrado nesta sessão." : issue.files.joined(separator: " · "))
                             .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                         HStack {
-                            Button { recover(issue) } label: { Label("Tentar recuperar", systemImage: "arrow.clockwise").foregroundStyle(.primary) }
-                                .buttonStyle(.bordered).disabled(!issue.canRetry || working || recording.hasSession)
+                            if issue.isArchived {
+                                Button("Restaurar aviso", systemImage: "arrow.uturn.backward") { restoreNotice(issue) }
+                                    .buttonStyle(.bordered).disabled(working || recording.hasSession)
+                            } else if issue.canArchiveEmpty {
+                                Button("Arquivar sessão vazia", systemImage: "archivebox") { archiveEmpty(issue) }
+                                    .buttonStyle(.bordered).disabled(working || recording.hasSession)
+                            } else {
+                                Button { recover(issue) } label: { Label("Tentar recuperar", systemImage: "arrow.clockwise").foregroundStyle(.primary) }
+                                    .buttonStyle(.bordered).disabled(!issue.canRetry || working || recording.hasSession)
+                            }
                             Button { prepareArchive(issue) } label: { Label("Criar cópia para recuperação", systemImage: "square.and.arrow.up").foregroundStyle(.primary) }
                                 .buttonStyle(.bordered).disabled(working || recording.hasSession)
                         }
-                        if !issue.canRetry { Text("Exporte uma cópia para inspecionar o áudio e os metadados. O original permanece nesta biblioteca.").font(.caption).foregroundStyle(.secondary) }
+                        if issue.isArchived {
+                            Text("Sessão vazia arquivada. Seus arquivos continuam preservados e ela não gera avisos.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        } else if issue.canArchiveEmpty {
+                            Text("Esta sessão está vazia. Arquive para dispensar o aviso; os arquivos serão preservados.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        } else if !issue.hasAudioData {
+                            Text("Esta sessão não contém dados de áudio para recuperar. Os arquivos foram preservados; você pode exportar uma cópia para análise.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        } else if !issue.canRetry {
+                            Text("Exporte uma cópia para inspecionar o áudio e os metadados. O original permanece nesta biblioteca.").font(.caption).foregroundStyle(.secondary)
+                        }
                     }.padding(.vertical, 10)
                 }.listStyle(.plain)
             }
@@ -62,7 +85,7 @@ struct MacCaptureRecoveryView: View {
         }
     }
     private func reload() async {
-        do { issues = try await library.localRecordingStore.recoveryIssues() }
+        do { issues = try await library.localRecordingStore.recoveryIssues(includeArchived: showArchived) }
         catch { message = error.localizedDescription }
     }
     private func run(_ operation: @escaping @MainActor () async throws -> Void) {
@@ -79,6 +102,20 @@ struct MacCaptureRecoveryView: View {
             _ = try await library.localRecordingStore.recoverSession(issue.id)
             await library.reloadLocalRecordings(recoverInterrupted: true)
             message = "Gravação recuperada e adicionada à biblioteca."
+        }
+    }
+    private func archiveEmpty(_ issue: MacCaptureRecoveryIssue) {
+        run {
+            try await library.localRecordingStore.archiveEmptySession(issue.id)
+            await library.reloadLocalRecordings(recoverInterrupted: true)
+            message = "Sessão vazia arquivada. O aviso foi dispensado e os arquivos foram preservados."
+        }
+    }
+    private func restoreNotice(_ issue: MacCaptureRecoveryIssue) {
+        run {
+            try await library.localRecordingStore.restoreEmptySessionNotice(issue.id)
+            await library.reloadLocalRecordings(recoverInterrupted: true)
+            message = "Sessão restaurada à lista de revisão."
         }
     }
     private func prepareArchive(_ issue: MacCaptureRecoveryIssue) {

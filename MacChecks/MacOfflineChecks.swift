@@ -13,12 +13,19 @@ actor OfflineTransport: MacCloudTransport {
     private var importWaiter: CheckedContinuation<Void, Never>?
     private var deletedIDs = Set<UUID>()
     private var deletionRequests = Set<UUID>()
+    private var lateArtifacts = Set<UUID>()
+    private var deletionRequestCounts = [UUID: Int]()
     private var remoteRefinement: CloudMacRefinement?
     func setRefinement(_ value: CloudMacRefinement?) { remoteRefinement = value }
     func requestedDeletions() -> Set<UUID> { deletionRequests }
+    func deletionCount(_ id: UUID) -> Int { deletionRequestCounts[id, default: 0] }
+    func addLateArtifact(_ id: UUID) { lateArtifacts.insert(id) }
+    func hasLateArtifact(_ id: UUID) -> Bool { lateArtifacts.contains(id) }
     func delete(_ entry: RecordingDeletionEntry) throws {
         guard online else { throw URLError(.notConnectedToInternet) }
         deletionRequests.insert(entry.recordingID)
+        deletionRequestCounts[entry.recordingID, default: 0] += 1
+        lateArtifacts.remove(entry.recordingID)
         deletedIDs.insert(entry.recordingID)
         envelopes.removeAll { $0.id == entry.recordingID }
     }
@@ -399,6 +406,47 @@ struct MacOfflineChecks {
         let sentJournal = try await RecordingDeletionJournal(root: queueJournal).entries()
         precondition(sentJournal.count == 1 && sentJournal[0].cloudAcknowledged)
 
+        // O tombstone foi confirmado, mas um escritor ficou offline entre o
+        // upload de um derivado e sua verificação posterior de exclusão.
+        await queueTransport.addLateArtifact(macConfirmed.id)
+        await reopenedQueue.refresh()
+        let repeatedDeleteCount = await queueTransport.deletionCount(macConfirmed.id)
+        precondition(repeatedDeleteCount == 1, "Polling não deve reenviar exclusões a cada refresh")
+        var sweepDate = Date(timeIntervalSince1970: 10_000)
+        let sweepOnRestart = CloudLibraryViewModel(importer: queueTransport,
+            cache: MacLibraryCache(root: queueCache),
+            transcriptionDelivery: MacTranscriptionDelivery(root: queueRoot.appendingPathComponent("TranscriptionDelivery")),
+            deletionJournal: RecordingDeletionJournal(root: queueJournal), deletionPurger: MacRecordingDeletionPurger(root: queueRoot),
+            deletionSweepDate: { sweepDate })
+        await sweepOnRestart.refresh()
+        let orphanSurvived = await queueTransport.hasLateArtifact(macConfirmed.id)
+        precondition(!orphanSurvived, "Reabertura deve recolher upload tardio de reunião já excluída")
+        precondition(sweepOnRestart.recordings.map(\.id) == [macSpared.id])
+        await queueTransport.addLateArtifact(macConfirmed.id)
+        sweepDate.addTimeInterval(299)
+        await sweepOnRestart.refresh()
+        let throttledCount = await queueTransport.deletionCount(macConfirmed.id)
+        precondition(throttledCount == 2)
+        sweepDate.addTimeInterval(1)
+        await queueTransport.setOnline(false)
+        await sweepOnRestart.refresh()
+        precondition(sweepOnRestart.syncWarning != nil)
+        await queueTransport.setOnline(true)
+        await sweepOnRestart.refresh()
+        let retriedCount = await queueTransport.deletionCount(macConfirmed.id)
+        let orphanAfterRetry = await queueTransport.hasLateArtifact(macConfirmed.id)
+        precondition(retriedCount == 3 && !orphanAfterRetry, "Falha não pode adiar o retry por cinco minutos")
+        await queueTransport.addLateArtifact(macConfirmed.id)
+        sweepDate.addTimeInterval(-600)
+        await sweepOnRestart.refresh()
+        let countAfterClockChange = await queueTransport.deletionCount(macConfirmed.id)
+        precondition(countAfterClockChange == 4, "Relógio regressivo não bloqueia a limpeza")
+        sweepOnRestart.setSyncEnabled(false, persist: false)
+        sweepDate.addTimeInterval(300)
+        await sweepOnRestart.refresh()
+        let countWhilePaused = await queueTransport.deletionCount(macConfirmed.id)
+        precondition(countWhilePaused == 4, "Sincronização desativada não envia exclusões")
+
         // Se a intenção não pode ser persistida, nem o cache nem a nuvem são
         // alterados. Não existe ocultação otimista que finja sucesso.
         let badJournal = root.appendingPathComponent("unwritable-journal")
@@ -416,7 +464,7 @@ struct MacOfflineChecks {
         let rejectedRequests = await badTransport.requestedDeletions()
         precondition(rejectedRequests.isEmpty)
 
-        print("PASS: exclusão iniciada no Mac, fila offline/reabertura, falha ao persistir, cache/áudio e ausência de ressurreição; demais gravações preservadas.")
+        print("PASS: exclusão no Mac, fila offline/reabertura, limpeza de uploads tardios, limite de cinco minutos, retry após falha, relógio regressivo, sync pausado, cache/áudio e ausência de ressurreição; demais gravações preservadas.")
     }
 
     static func fixture(recordingID: UUID = UUID(), audio: CloudAudioDescriptor? = nil) -> CloudRecordingEnvelope {

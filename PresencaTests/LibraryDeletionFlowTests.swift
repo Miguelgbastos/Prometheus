@@ -55,7 +55,7 @@ import XCTest
         let journalRoot = FileManager.default.temporaryDirectory.appendingPathComponent("library-delete-\(UUID())")
         defer { try? FileManager.default.removeItem(at: journalRoot) }
         let journal = RecordingDeletionJournal(root: journalRoot)
-        let cloud = CloudRecordingSyncCoordinator(deletionJournal: journal)
+        let cloud = CloudRecordingSyncCoordinator(transport: OfflinePhoneCloudTransport(), deletionJournal: journal)
         let state = LibraryViewState()
         let scene = try await NativeAlertTestScene.connected()
         let window = UIWindow(windowScene: scene), previous = scene.keyWindow
@@ -106,7 +106,7 @@ import XCTest
         _ = try fixture(context, title: "Preservada")
         let journalRoot = FileManager.default.temporaryDirectory.appendingPathComponent("library-remote-delete-\(UUID())")
         defer { try? FileManager.default.removeItem(at: journalRoot) }
-        let cloud = CloudRecordingSyncCoordinator(deletionJournal: RecordingDeletionJournal(root: journalRoot))
+        let cloud = CloudRecordingSyncCoordinator(transport: OfflinePhoneCloudTransport(), deletionJournal: RecordingDeletionJournal(root: journalRoot))
         let state = LibraryViewState()
         let scene = try await NativeAlertTestScene.connected()
         let window = UIWindow(windowScene: scene), previous = scene.keyWindow

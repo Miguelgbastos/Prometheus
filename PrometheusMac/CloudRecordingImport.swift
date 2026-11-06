@@ -1,6 +1,8 @@
 import CloudKit
 import Foundation
 import Observation
+import CryptoKit
+import Security
 
 /// Bloqueia novas operações de nuvem. Operações já encaminhadas ao CloudKit
 /// podem concluir; pausar não apaga dados nem desfaz transferências iniciadas.
@@ -33,6 +35,8 @@ nonisolated struct MacGatedCloudTransport: MacCloudTransport {
     func save(speakerEdits: CloudMacSpeakerEdits) async throws { try gate.check(); try await base.save(speakerEdits: speakerEdits) }
     func save(transcription: CloudMacTranscription) async throws { try gate.check(); try await base.save(transcription: transcription) }
     func uploadCapture(_ envelope: CloudRecordingEnvelope, directory: URL) async throws { try gate.check(); try await base.uploadCapture(envelope, directory: directory) }
+    func publicationScope() async throws -> MacCloudPublicationScope { try gate.check(); return try await base.publicationScope() }
+    func isCapturePublished(_ envelope: CloudRecordingEnvelope) async throws -> Bool { try gate.check(); return try await base.isCapturePublished(envelope) }
 }
 
 enum MacCloudRecordingState: Sendable, Equatable {
@@ -83,6 +87,8 @@ nonisolated protocol MacCloudTransport: Sendable {
     func refinement(for recordingID: UUID) async throws -> CloudMacRefinement?
     func save(speakerEdits: CloudMacSpeakerEdits) async throws
     func save(transcription: CloudMacTranscription) async throws
+    func publicationScope() async throws -> MacCloudPublicationScope
+    func isCapturePublished(_ envelope: CloudRecordingEnvelope) async throws -> Bool
     func uploadCapture(_ envelope: CloudRecordingEnvelope, directory: URL) async throws
 }
 
@@ -92,6 +98,8 @@ nonisolated struct MacRemoteLibrarySnapshot: Sendable {
 }
 
 extension MacCloudTransport {
+    func publicationScope() async throws -> MacCloudPublicationScope { throw URLError(.notConnectedToInternet) }
+    func isCapturePublished(_ envelope: CloudRecordingEnvelope) async throws -> Bool { false }
     func exchangeMeetingMetadata(_ id: UUID, local: MeetingMetadataValues, state: MeetingMetadataState?, baseline: MeetingMetadataValues) async throws -> MeetingMetadataExchange? { nil }
     func uploadCapture(_ envelope: CloudRecordingEnvelope, directory: URL) async throws {
         throw URLError(.notConnectedToInternet)
@@ -103,6 +111,7 @@ extension MacCloudTransport {
 
 actor CloudRecordingImporter: MacCloudTransport {
     private let meetingMetadata: CloudMeetingMetadataStore
+    private let container: CKContainer
     static let containerIdentifier = "iCloud.com.miguelbastos.prometheus.sync"
     private static let libraryRecordID = CKRecord.ID(recordName: "prometheus-library-v1")
     private let database: CKDatabase
@@ -113,10 +122,25 @@ actor CloudRecordingImporter: MacCloudTransport {
         container: CKContainer = CKContainer(identifier: "iCloud.com.miguelbastos.prometheus.sync"),
         fileManager: FileManager = .default
     ) {
+        self.container = container
         database = container.privateCloudDatabase
         deletion = CloudRecordingDeletionTransport(database: database)
         meetingMetadata = CloudMeetingMetadataStore(database: database)
         self.fileManager = fileManager
+    }
+
+    func publicationScope() async throws -> MacCloudPublicationScope {
+        guard let task = SecTaskCreateFromSelf(nil),
+              let environment = SecTaskCopyValueForEntitlement(task, "com.apple.developer.icloud-container-environment" as CFString, nil) as? String,
+              ["Development", "Production"].contains(environment),
+              let identifier = container.containerIdentifier else { throw CKError(.notAuthenticated) }
+        let user = try await container.userRecordID()
+        let hash = SHA256.hash(data: Data(user.recordName.utf8)).map { String(format: "%02x", $0) }.joined()
+        return .init(container: identifier, environment: environment, accountHash: hash)
+    }
+
+    func isCapturePublished(_ envelope: CloudRecordingEnvelope) async throws -> Bool {
+        try await CloudRecordingPublicationVerifier(database: database).isPublished(envelope)
     }
 
     func list() async throws -> [CloudRecordingEnvelope] {
@@ -473,6 +497,8 @@ final class CloudLibraryViewModel {
     @ObservationIgnored var captureIsActive: () -> Bool = { false }
     private(set) var pendingCaptureIDs = Set<UUID>()
     private var isPublishingCaptures = false
+    private var capturePublicationScope: MacCloudPublicationScope?
+    private var confirmedCaptureIDs = Set<UUID>()
     private(set) var captureUploadMessages = [UUID: String]()
     let localRecordingStore: MacLocalRecordingStore
     private var localCapturesEnabled = false
@@ -488,6 +514,8 @@ final class CloudLibraryViewModel {
     private(set) var pendingDeletionCount = 0
     private(set) var deletingRecordingIDs = Set<UUID>()
     private var isPublishingDeletions = false
+    @ObservationIgnored private var lastDeletionSweep = [UUID: Date]()
+    @ObservationIgnored private let deletionSweepDate: () -> Date
     private var publishingTranscriptions = Set<UUID>()
     private(set) var transcriptionDeliveryMessages = [UUID: String]()
     private var transcriptionDeliveryRevisions = [UUID: UUID]()
@@ -513,7 +541,8 @@ final class CloudLibraryViewModel {
          transcriptionDelivery: MacTranscriptionDelivery = MacTranscriptionDelivery(),
          deletionJournal: RecordingDeletionJournal = RecordingDeletionJournal(),
          deletionPurger: MacRecordingDeletionPurger = MacRecordingDeletionPurger(),
-         localRecordingStore: MacLocalRecordingStore = MacLocalRecordingStore(), syncEnabled: Bool = true) {
+         localRecordingStore: MacLocalRecordingStore = MacLocalRecordingStore(), syncEnabled: Bool = true,
+         deletionSweepDate: @escaping () -> Date = { Date() }) {
         let gate = MacCloudSyncGate(enabled: syncEnabled)
         self.syncGate = gate
         self.syncEnabled = syncEnabled
@@ -523,6 +552,7 @@ final class CloudLibraryViewModel {
         self.deletionJournal = deletionJournal
         self.deletionPurger = deletionPurger
         self.localRecordingStore = localRecordingStore
+        self.deletionSweepDate = deletionSweepDate
     }
 
     func enableLocalRecordings() async {
@@ -539,7 +569,7 @@ final class CloudLibraryViewModel {
             let local = try await localRecordingStore.recordings(recoverInterrupted: recoverInterrupted)
             localRecordingIDs = Set(local.map { $0.envelope.id }).subtracting(deletedRecordingIDs)
             for capture in local where !deletedRecordingIDs.contains(capture.envelope.id) {
-                let pending = try await localRecordingStore.needsUpload(capture.envelope)
+                let pending = try await localRecordingStore.needsUpload(capture.envelope, scope: capturePublicationScope) || !confirmedCaptureIDs.contains(capture.envelope.id)
                 if pending { pendingCaptureIDs.insert(capture.envelope.id) }
                 else { pendingCaptureIDs.remove(capture.envelope.id) }
                 if captureUploadMessages[capture.envelope.id] == nil {
@@ -560,13 +590,15 @@ final class CloudLibraryViewModel {
         isPublishingCaptures = true
         defer { isPublishingCaptures = false }
         do {
+            let scope = try await importer.publicationScope()
+            if capturePublicationScope != scope { confirmedCaptureIDs.removeAll() }
+            capturePublicationScope = scope
             for capture in try await localRecordingStore.recordings() {
                 guard syncEnabled, !captureIsActive() else { return }
                 // Envio atual aceita capturas sem resultados; não publicar uma
                 // restauração incompleta na nuvem nem descartar seu histórico.
                 let id = capture.envelope.id
-                guard !deletedRecordingIDs.contains(id), try await !deletionJournal.contains(id),
-                      try await localRecordingStore.needsUpload(capture.envelope) else { continue }
+                guard !deletedRecordingIDs.contains(id), try await !deletionJournal.contains(id) else { continue }
                 var envelope = capture.envelope
                 if envelope.state == "restored" { envelope = try await localRecordingStore.restoredUploadEnvelope(id) }
                 guard syncEnabled, !captureIsActive(), !deletedRecordingIDs.contains(id), try await !deletionJournal.contains(id) else { continue }
@@ -574,16 +606,51 @@ final class CloudLibraryViewModel {
                 envelope.originDevice = "mac"
                 captureUploadMessages[id] = "Enviando áudio ao iCloud…"
                 do {
-                    try await importer.uploadCapture(envelope, directory: capture.directory)
+                    // A consulta remota é obrigatória mesmo com recibo local:
+                    // ambiente/conta podem mudar e o catálogo pode desaparecer.
+                    if try await !importer.isCapturePublished(envelope) {
+                        guard !deletedRecordingIDs.contains(id), try await !deletionJournal.contains(id) else { continue }
+                        pendingCaptureIDs.insert(id)
+                        try await importer.uploadCapture(envelope, directory: capture.directory)
+                        guard try await importer.isCapturePublished(envelope) else { throw RecordingDeletionError.conflict }
+                    }
+                    guard try await importer.publicationScope() == scope else { throw CKError(.notAuthenticated) }
                     guard !deletedRecordingIDs.contains(id), try await !deletionJournal.contains(id) else { continue }
-                    try await localRecordingStore.acknowledge(envelope)
+                    if try await localRecordingStore.needsUpload(envelope, scope: scope) {
+                        try await localRecordingStore.acknowledge(envelope, scope: scope)
+                    }
+                    confirmedCaptureIDs.insert(id)
                     pendingCaptureIDs.remove(id)
                     captureUploadMessages[id] = "Sincronizado com o iCloud"
+                } catch RecordingDeletionError.deleted {
+                    // A leitura direta do pai também é uma prova de exclusão.
+                    // Não depende de o tombstone já aparecer no catálogo e
+                    // nunca deixa a captura em retentativa de upload infinita.
+                    try await deletionJournal.record(.init(recordingID: id, deletedAt: .now,
+                        artifactNames: (envelope.restoredTransferManifest?.artifacts ?? envelope.audio.artifacts).map(\.remoteName),
+                        localAudioPath: nil))
+                    deletedRecordingIDs.insert(id)
+                    pendingDeletionCount = try await deletionJournal.entries().filter { !$0.cloudAcknowledged }.count
+                    do { try await applyLocalDeletions() }
+                    catch { localStorageWarning = "As reuniões excluídas foram ocultadas. A limpeza dos arquivos locais será tentada novamente." }
                 } catch {
+                    // A pessoa pode excluir enquanto a rede aguardava. Uma
+                    // falha atrasada não recria o estado de envio pendente.
+                    guard !deletedRecordingIDs.contains(id) else { continue }
+                    confirmedCaptureIDs.remove(id)
+                    pendingCaptureIDs.insert(id)
                     captureUploadMessages[id] = "Salvo no Mac · envio pendente; nova tentativa automática"
                 }
             }
-        } catch { localStorageWarning = "A fila de gravações não pôde ser lida. Os originais foram preservados." }
+        } catch {
+            capturePublicationScope = nil
+            confirmedCaptureIDs.removeAll()
+            for id in localRecordingIDs {
+                pendingCaptureIDs.insert(id)
+                captureUploadMessages[id] = "Salvo no Mac · aguardando confirmação do iCloud"
+            }
+            syncWarning = "Não foi possível confirmar o envio ao iCloud. Os áudios continuam salvos neste Mac."
+        }
     }
 
     func refresh(userInitiated: Bool = false) async {
@@ -750,6 +817,8 @@ final class CloudLibraryViewModel {
     private func applyLocalDeletions() async throws {
         guard !deletedRecordingIDs.isEmpty else { return }
         recordings.removeAll { deletedRecordingIDs.contains($0.id) }
+        localRecordingIDs.subtract(deletedRecordingIDs)
+        confirmedCaptureIDs.subtract(deletedRecordingIDs)
         for id in deletedRecordingIDs {
             metadataStates.removeValue(forKey: id)
             metadataErrors.removeValue(forKey: id)
@@ -772,9 +841,17 @@ final class CloudLibraryViewModel {
         defer { isPublishingDeletions = false }
         let entries = try await deletionJournal.entries()
         pendingDeletionCount = entries.filter { !$0.cloudAcknowledged }.count
-        for entry in entries where !entry.cloudAcknowledged {
+        for entry in entries {
+            // Um upload pode terminar depois de o tombstone e sua limpeza
+            // terem sido confirmados. Recolhe derivados tardios ao reabrir e
+            // no máximo a cada cinco minutos, como já acontece no iPhone.
+            if entry.cloudAcknowledged, let last = lastDeletionSweep[entry.recordingID] {
+                let elapsed = deletionSweepDate().timeIntervalSince(last)
+                if elapsed >= 0, elapsed < 300 { continue }
+            }
             try await importer.delete(entry)
-            try await deletionJournal.acknowledge(entry.recordingID)
+            if !entry.cloudAcknowledged { try await deletionJournal.acknowledge(entry.recordingID) }
+            lastDeletionSweep[entry.recordingID] = deletionSweepDate()
         }
         pendingDeletionCount = (try await deletionJournal.entries()).filter { !$0.cloudAcknowledged }.count
     }

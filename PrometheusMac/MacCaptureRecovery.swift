@@ -6,6 +6,9 @@ nonisolated struct MacCaptureRecoveryIssue: Identifiable, Sendable {
     let createdAt: Date?
     let files: [String]
     let canRetry: Bool
+    var hasAudioData: Bool = true
+    var canArchiveEmpty: Bool = false
+    var isArchived: Bool = false
 }
 
 extension MacLocalRecordingStore {
@@ -24,13 +27,15 @@ extension MacLocalRecordingStore {
               let size = info.fileSize, size <= CloudMacTranscription.maximumPayloadBytes else { throw MacCaptureError.invalidAudio }
         return try Data(contentsOf: url)
     }
-    func recoveryIssues() throws -> [MacCaptureRecoveryIssue] {
+    func recoveryIssues(includeArchived: Bool = false) throws -> [MacCaptureRecoveryIssue] {
         let base = try root()
         guard FileManager.default.fileExists(atPath: base.path) else { return [] }
         return try FileManager.default.contentsOfDirectory(at: base, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]).compactMap { folder in
             guard let id = UUID(uuidString: folder.lastPathComponent),
                   let folder = try? recoveryFolder(id),
                   !FileManager.default.fileExists(atPath: folder.appendingPathComponent("restore-batch.txt").path) else { return nil }
+            let archived = isArchivedEmptySession(id)
+            guard includeArchived || !archived else { return nil }
             if let data = try? recoveryJSON(folder.appendingPathComponent("recording.json")),
                let envelope = try? JSONDecoder.prometheusCloudDecoder.decode(CloudRecordingEnvelope.self, from: data),
                envelope.id == id, envelope.schemaVersion == CloudRecordingEnvelope.currentSchemaVersion,
@@ -45,9 +50,15 @@ extension MacLocalRecordingStore {
                 guard let info = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]) else { return false }
                 return info.isRegularFile == true && info.isSymbolicLink != true
             }.map(\.lastPathComponent).sorted()
+            let hasAudioData = files.contains { file in
+                guard ["audio.m4a", "online-sources.mov"].contains(file.lastPathComponent),
+                      let info = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]) else { return false }
+                return info.isRegularFile == true && info.isSymbolicLink != true && (info.fileSize ?? 0) > 0
+            }
             return .init(id: id, title: validDraft?.title ?? "Sessão interrompida",
                          createdAt: validDraft?.createdAt, files: safeNames,
-                         canRetry: validDraft != nil && (safeNames.contains("audio.m4a") || safeNames.contains("online-sources.mov")))
+                         canRetry: validDraft != nil && hasAudioData, hasAudioData: hasAudioData,
+                         canArchiveEmpty: (try? canArchiveEmptySession(id)) == true, isArchived: archived)
         }.sorted { ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast) }
     }
     func recoverSession(_ id: UUID) async throws -> MacLocalRecording {
@@ -76,7 +87,7 @@ extension MacLocalRecordingStore {
     /// ZIP streaming da pasta própria: nenhuma tentativa de alterar áudio
     /// inválido. O usuário escolhe o destino pelo compartilhamento nativo.
     func recoveryArchive(_ id: UUID) throws -> URL {
-        guard try recoveryIssues().contains(where: { $0.id == id }) else { throw MacCaptureError.invalidAudio }
+        guard try recoveryIssues(includeArchived: true).contains(where: { $0.id == id }) else { throw MacCaptureError.invalidAudio }
         let folder = try recoveryFolder(id)
         let staging = FileManager.default.temporaryDirectory.appendingPathComponent("PrometheusRecovery", isDirectory: true)
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
@@ -92,7 +103,7 @@ extension MacLocalRecordingStore {
             guard info.isSymbolicLink != true else { throw LibraryBackupError.unsafeFile }
             guard info.isRegularFile == true else { continue }
             count += 1; guard count <= 4_096 else { throw MacCaptureError.invalidAudio }
-            _ = try writer.add(file: file, path: String(file.path.dropFirst(folder.path.count + 1)), allowedRoot: folder)
+            _ = try writer.add(file: file, path: String(file.path.dropFirst(folder.path.count + 1)), allowedRoot: folder, allowEmpty: true)
         }
         guard count > 0 else { throw MacCaptureError.invalidAudio }
         try writer.finish(); complete = true

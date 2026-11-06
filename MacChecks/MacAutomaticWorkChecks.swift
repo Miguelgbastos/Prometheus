@@ -57,11 +57,29 @@ actor AutomaticQueueTransport: MacCloudTransport {
     private var uploadDatabase: AutomaticQueueDatabase?
     private var uploadEnabled = false
     func configureUpload(_ database: AutomaticQueueDatabase, enabled: Bool) { uploadDatabase = database; uploadEnabled = enabled }
+    func publicationScope() async -> MacCloudPublicationScope {
+        .init(container: "fixture", environment: "Production", accountHash: "test")
+    }
+    func isCapturePublished(_ value: CloudRecordingEnvelope) async throws -> Bool {
+        guard let uploadDatabase else { return false }
+        return try await CloudRecordingPublicationVerifier(store: uploadDatabase).isPublished(value)
+    }
     func uploadCapture(_ envelope: CloudRecordingEnvelope, directory: URL) async throws {
         guard uploadEnabled, let uploadDatabase else { throw URLError(.notConnectedToInternet) }
         let parent = CKRecord(recordType: "PrometheusRecording", recordID: CloudRecordingDeletionTransport.parentID(envelope.id))
         parent["envelope"] = try JSONEncoder.prometheusCloudEncoder.encode(envelope) as NSData
         await uploadDatabase.install(parent)
+        for item in envelope.audio.artifacts {
+            let artifact = CKRecord(recordType: "PrometheusAudioArtifact", recordID: CloudRecordingDeletionTransport.artifactID(envelope.id, name: item.remoteName))
+            artifact["recording"] = CKRecord.Reference(recordID: parent.recordID, action: .none)
+            artifact["remoteName"] = item.remoteName as NSString
+            artifact["checksum"] = item.checksum as NSString?
+            artifact["byteCount"] = item.byteCount as NSNumber
+            await uploadDatabase.install(artifact)
+        }
+        let catalog = CKRecord(recordType: "PrometheusLibrary", recordID: .init(recordName: "prometheus-library-v1"))
+        catalog["recordingIDs"] = [parent.recordID.recordName] as NSArray
+        await uploadDatabase.install(catalog)
     }
     func deliveryCount() -> Int { deliveredVersions }
     init(envelope: CloudRecordingEnvelope, directory: URL, downloaded: Bool = true,
@@ -148,9 +166,10 @@ actor AutomaticQueueSpeech: MacSpeechRecognizing {
         precondition(publicationWorker.activeRecordingID == nil)
         precondition(publicationWorker.status(for: capture.envelope, library: publicationLibrary)?.detail.contains("envio desta reunião") == true)
         await publicationLibrary.publishLocalRecordings() // Falha simulada; continua aguardando envio.
+        let publicationReads = await publicationDB.reads() // Confirmação do envio pode consultar o pai.
         publicationWorker.tick(library: publicationLibrary, transcription: publicationSTT)
         let pendingReads = await publicationDB.reads(), pendingSpeech = await publicationSpeech.count()
-        precondition(pendingReads == 0 && pendingSpeech == 0 && publicationWorker.activeRecordingID == nil)
+        precondition(pendingReads == publicationReads && pendingSpeech == 0 && publicationWorker.activeRecordingID == nil)
         await publicationTransport.configureUpload(publicationDB, enabled: true)
         await publicationLibrary.publishLocalRecordings()
         precondition(!publicationLibrary.pendingCaptureIDs.contains(capture.envelope.id))

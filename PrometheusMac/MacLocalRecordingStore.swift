@@ -29,6 +29,26 @@ nonisolated enum MacCaptureError: LocalizedError {
     }
 }
 
+/// Destino efetivo do recibo, sem guardar o identificador bruto da conta.
+nonisolated struct MacCloudPublicationScope: Codable, Sendable, Equatable {
+    let container: String
+    let environment: String
+    let accountHash: String
+}
+
+nonisolated private struct MacCloudUploadReceipt: Codable {
+    var schemaVersion = 1
+    let scope: MacCloudPublicationScope
+    let audio: CloudAudioDescriptor
+    let restoredManifest: Data?
+}
+
+nonisolated private struct MacEmptySessionArchive: Codable {
+    var schemaVersion = 1
+    let recordingID: UUID
+    let archivedAt: Date
+}
+
 /// Capturas próprias são separadas do cache substituível do iCloud. Um refresh
 /// vazio nunca remove originais. O diário precede a abertura do microfone.
 actor MacLocalRecordingStore {
@@ -46,20 +66,66 @@ actor MacLocalRecordingStore {
         try root().appendingPathComponent(id.uuidString.lowercased(), isDirectory: true)
     }
 
-    func needsUpload(_ envelope: CloudRecordingEnvelope) throws -> Bool {
-        if envelope.state == "restored" {
-            let folder = try directory(for: envelope.id)
-            guard let sent = try? Data(contentsOf: folder.appendingPathComponent("restored-cloud-upload.json")),
-                  let current = try? Data(contentsOf: folder.appendingPathComponent("restored-transfer-manifest.json")) else { return true }
-            return sent != current
+    private static let emptyArchiveName = "empty-session-archived.json"
+
+    /// Só permite dispensar uma captura comprovadamente vazia. Arquivos
+    /// desconhecidos, links, histórico ou falhas de leitura mantêm o aviso.
+    func canArchiveEmptySession(_ id: UUID) throws -> Bool {
+        let base = try root().standardizedFileURL
+        let folder = try directory(for: id).standardizedFileURL
+        guard try !RecordingDeletionJournal.markerExists(id),
+              try base.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false,
+              try folder.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey]).isSymbolicLink == false,
+              try folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else { return false }
+        let files = try FileManager.default.contentsOfDirectory(at: folder,
+            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        let allowed = Set(["capture.json", "audio.m4a", "online-sources.mov", Self.emptyArchiveName])
+        for file in files {
+            let info = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+            guard allowed.contains(file.lastPathComponent), info.isRegularFile == true,
+                  info.isSymbolicLink == false, let bytes = info.fileSize else { return false }
+            if ["audio.m4a", "online-sources.mov"].contains(file.lastPathComponent), bytes != 0 { return false }
+            if file.lastPathComponent == "capture.json", bytes > 65_536 { return false }
         }
-        let url = try directory(for: envelope.id).appendingPathComponent("cloud-upload.json")
-        guard FileManager.default.fileExists(atPath: url.path) else { return true }
-        let audio = try JSONDecoder.prometheusCloudDecoder.decode(CloudAudioDescriptor.self, from: Data(contentsOf: url))
-        return audio != envelope.audio
+        let data = try Data(contentsOf: folder.appendingPathComponent("capture.json"))
+        return try JSONDecoder.prometheusCloudDecoder.decode(MacCaptureDraft.self, from: data).id == id
     }
 
-    func acknowledge(_ envelope: CloudRecordingEnvelope) throws {
+    func isArchivedEmptySession(_ id: UUID) -> Bool {
+        guard (try? canArchiveEmptySession(id)) == true,
+              let folder = try? directory(for: id),
+              let info = try? folder.appendingPathComponent(Self.emptyArchiveName).resourceValues(forKeys: [.fileSizeKey]),
+              let size = info.fileSize, size > 0, size <= 4_096,
+              let data = try? Data(contentsOf: folder.appendingPathComponent(Self.emptyArchiveName)),
+              let marker = try? JSONDecoder.prometheusCloudDecoder.decode(MacEmptySessionArchive.self, from: data) else { return false }
+        return marker.schemaVersion == 1 && marker.recordingID == id && marker.archivedAt.timeIntervalSince1970.isFinite
+    }
+
+    func archiveEmptySession(_ id: UUID) throws {
+        guard try canArchiveEmptySession(id) else { throw MacCaptureError.invalidAudio }
+        let marker = MacEmptySessionArchive(recordingID: id, archivedAt: .now)
+        try JSONEncoder.prometheusCloudEncoder.encode(marker)
+            .write(to: directory(for: id).appendingPathComponent(Self.emptyArchiveName), options: .atomic)
+    }
+
+    func restoreEmptySessionNotice(_ id: UUID) throws {
+        guard isArchivedEmptySession(id) else { throw MacCaptureError.invalidAudio }
+        try FileManager.default.removeItem(at: directory(for: id).appendingPathComponent(Self.emptyArchiveName))
+    }
+
+    func needsUpload(_ envelope: CloudRecordingEnvelope, scope: MacCloudPublicationScope? = nil) throws -> Bool {
+        guard let scope else { return true }
+        let folder = try directory(for: envelope.id)
+        let url = folder.appendingPathComponent("cloud-publication-v1.json")
+        // Recibos antigos ou corrompidos não confirmam envio neste destino.
+        guard let data = try? Data(contentsOf: url),
+              let receipt = try? JSONDecoder.prometheusCloudDecoder.decode(MacCloudUploadReceipt.self, from: data),
+              receipt.schemaVersion == 1, receipt.scope == scope, receipt.audio == envelope.audio else { return true }
+        let manifest = envelope.state == "restored" ? try Data(contentsOf: folder.appendingPathComponent("restored-transfer-manifest.json")) : nil
+        return receipt.restoredManifest != manifest
+    }
+
+    func acknowledge(_ envelope: CloudRecordingEnvelope, scope: MacCloudPublicationScope) throws {
         guard try !RecordingDeletionJournal.markerExists(envelope.id) else { throw RecordingDeletionError.deleted }
         let directory = try directory(for: envelope.id)
         let current = try JSONDecoder.prometheusCloudDecoder.decode(CloudRecordingEnvelope.self,
@@ -68,11 +134,10 @@ actor MacLocalRecordingStore {
         if let manifest = envelope.restoredTransferData {
             guard current.state == "restored",
                   try Data(contentsOf: directory.appendingPathComponent("restored-transfer-manifest.json")) == manifest else { throw MacCaptureError.invalidAudio }
-            try manifest.write(to: directory.appendingPathComponent("restored-cloud-upload.json"), options: .atomic)
-            return
         }
-        try JSONEncoder.prometheusCloudEncoder.encode(envelope.audio)
-            .write(to: directory.appendingPathComponent("cloud-upload.json"), options: .atomic)
+        let receipt = MacCloudUploadReceipt(scope: scope, audio: envelope.audio, restoredManifest: envelope.restoredTransferData)
+        try JSONEncoder.prometheusCloudEncoder.encode(receipt)
+            .write(to: directory.appendingPathComponent("cloud-publication-v1.json"), options: .atomic)
     }
 
     func begin(_ draft: MacCaptureDraft) throws -> URL {
@@ -141,7 +206,7 @@ actor MacLocalRecordingStore {
         if recoverInterrupted, let folders = try? FileManager.default.contentsOfDirectory(at: root(), includingPropertiesForKeys: nil) {
             for folder in folders {
                 guard let id = UUID(uuidString: folder.lastPathComponent),
-                      try !RecordingDeletionJournal.markerExists(id),
+                      try !RecordingDeletionJournal.markerExists(id), !isArchivedEmptySession(id),
                       !FileManager.default.fileExists(atPath: folder.appendingPathComponent("recording.json").path),
                       let data = try? Data(contentsOf: folder.appendingPathComponent("capture.json")),
                       let draft = try? JSONDecoder.prometheusCloudDecoder.decode(MacCaptureDraft.self, from: data),
@@ -186,7 +251,7 @@ actor MacLocalRecordingStore {
         for directory in directories {
             guard let id = UUID(uuidString: directory.lastPathComponent),
                   (try? FileManager.default.attributesOfItem(atPath: directory.path)[.type] as? FileAttributeType) == .typeDirectory,
-                  try !RecordingDeletionJournal.markerExists(id) else { continue }
+                  try !RecordingDeletionJournal.markerExists(id), !isArchivedEmptySession(id) else { continue }
             let metadata = directory.appendingPathComponent("recording.json")
             // Uma restauração só fica visível depois da publicação atômica do lote.
             let pending = directory.appendingPathComponent("restore-batch.txt")

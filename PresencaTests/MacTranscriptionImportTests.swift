@@ -24,7 +24,7 @@ struct MacTranscriptionImportTests {
         let audio = CloudAudioDescriptor(format: "m4a", totalBytes: 100, duration: 12, checksum: "fixture",
             artifacts: [.init(remoteName: "audio.m4a", checksum: "fixture", byteCount: 100)])
         let version = fixture(recording: recording.id, source: original.id, audio: audio)
-        let sync = CloudRecordingSyncCoordinator()
+        let sync = CloudRecordingSyncCoordinator(transport: OfflinePhoneCloudTransport())
         #expect(try sync.acceptMacTranscription(version, recording: recording, audio: audio, in: context))
         #expect(try !sync.acceptMacTranscription(version, recording: recording, audio: audio, in: context))
         #expect(recording.transcripts.count == 1)
@@ -171,7 +171,7 @@ struct MacTranscriptionImportTests {
             recording.id = recordingID
             context.insert(recording)
             try context.save()
-            #expect(try CloudRecordingSyncCoordinator().acceptMacTranscription(version, recording: recording, audio: audio, in: context))
+            #expect(try CloudRecordingSyncCoordinator(transport: OfflinePhoneCloudTransport()).acceptMacTranscription(version, recording: recording, audio: audio, in: context))
         }
         let reopened = try ModelContainer(for: schema, configurations: configuration)
         let context = ModelContext(reopened)

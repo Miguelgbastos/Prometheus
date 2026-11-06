@@ -6,10 +6,14 @@ import SwiftUI
 
 actor RestoreCloudFixture: MacCloudTransport {
     private(set) var uploads = 0
+    private var published = Set<UUID>()
+    func publicationScope() async -> MacCloudPublicationScope { .init(container: "fixture", environment: "Production", accountHash: "test") }
+    func isCapturePublished(_ envelope: CloudRecordingEnvelope) async -> Bool { published.contains(envelope.id) }
     func uploadCapture(_ envelope: CloudRecordingEnvelope, directory: URL) throws {
         let manifest = try required(envelope.restoredTransferManifest)
         for artifact in manifest.artifacts { try LibraryRestoreTransferFiles.verify(directory.appendingPathComponent(artifact.remoteName), artifact: artifact, beneath: directory) }
         uploads += 1
+        published.insert(envelope.id)
     }
     private func required<T>(_ value: T?) throws -> T { guard let value else { throw LibraryRestoreTransferError.unsupported }; return value }
     func delete(_ entry: RecordingDeletionEntry) {}

@@ -84,7 +84,7 @@ import Testing
             sourceTranscriptID: recording.transcripts.first?.id, sourceAudio: audio,
             createdAt: Date(timeIntervalSince1970: 200), transcript: transcript,
             analysis: analysis ? annotation : nil, speakers: voices ? [voice] : nil)
-        #expect(try CloudRecordingSyncCoordinator().acceptMacTranscription(version, recording: recording, audio: audio, in: context))
+        #expect(try CloudRecordingSyncCoordinator(transport: OfflinePhoneCloudTransport()).acceptMacTranscription(version, recording: recording, audio: audio, in: context))
         return (recording, version, audio)
     }
 
@@ -193,7 +193,7 @@ import Testing
         let captured = try #require(MeetingVersionSelection.target(resultID: version.id, in: recording))
         var updated = version
         updated.analysis = .init(id: UUID(), summary: "Resumo novo da mesma versão", items: [])
-        #expect(try CloudRecordingSyncCoordinator().acceptMacTranscription(updated, recording: recording, audio: audio, in: context))
+        #expect(try CloudRecordingSyncCoordinator(transport: OfflinePhoneCloudTransport()).acceptMacTranscription(updated, recording: recording, audio: audio, in: context))
         #expect(throws: MeetingVersionSelectionError.self) { try MeetingVersionSelection.choose(captured, recording: recording, in: context) }
         #expect(recording.preferredTranscriptChoiceData == nil)
         let target = try #require(MeetingVersionSelection.target(resultID: version.id, in: recording))
@@ -293,7 +293,7 @@ import Testing
         #expect(!MeetingVersionSelection.resolve(recording).isMac)
         var repaired = version
         repaired.analysis = .init(id: UUID(), summary: "Resumo corrigido da mesma transcrição", items: [])
-        #expect(try CloudRecordingSyncCoordinator().acceptMacTranscription(repaired, recording: recording, audio: audio, in: context))
+        #expect(try CloudRecordingSyncCoordinator(transport: OfflinePhoneCloudTransport()).acceptMacTranscription(repaired, recording: recording, audio: audio, in: context))
         #expect(MeetingVersionSelection.resolve(recording).analysis?.summary == repaired.analysis?.summary)
         #expect(MeetingVersionSelection.choice(in: recording)?.id == choiceID)
         #expect(recording.transcripts.count == 1 && recording.speakers[0].displayName == "Nome do iPhone")

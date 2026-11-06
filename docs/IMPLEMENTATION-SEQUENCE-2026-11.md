@@ -1,5 +1,11 @@
 # Sequência autorizada de dez passos
 
+> Atualização de 04/11/2026: esta tabela conserva o levantamento histórico de
+> 03/11. O backlog vigente está em [ROADMAP-TASKS-2026-11-04.md](ROADMAP-TASKS-2026-11-04.md)
+> e as entregas posteriores em [STATUS-2026-11-04.md](../Release/STATUS-2026-11-04.md).
+> **Apple Watch está suspenso por tempo indeterminado** e fora da sequência ativa.
+
+
 Estado conferido em 03/11/2026. Implementação, teste sintético, teste físico e
 disponibilidade na Apple são estados distintos. Não há aprovação automática
 de acurácia pelo número de vozes ou pela existência de uma ferramenta.

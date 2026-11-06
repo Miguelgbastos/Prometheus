@@ -1,5 +1,43 @@
 # Roadmap do MVP local-first
 
+## Plano operacional consolidado — 04/11/2026
+
+Objetivo do produto, objetivo do próximo ciclo, checklist dos próximos cinco
+passos e tarefas ainda abertas com prioridades e critérios de conclusão em
+[ROADMAP-TASKS-2026-11-04.md](docs/ROADMAP-TASKS-2026-11-04.md).
+Estado do aprendizado de máquina em
+[MACHINE-LEARNING-2026-11-04.md](docs/MACHINE-LEARNING-2026-11-04.md).
+
+Consolidação de 05/11: arquitetura, fluxo de dados, privacidade e matriz
+iPhone/iPad/Mac foram reconciliados com a implementação. Textos anteriores
+superados ficam em documentos HISTORY identificados. GOV-01/02/03 concluídos
+documentalmente; ensaios físicos continuam com seus próprios critérios abertos.
+
+**Apple Watch: desenvolvimento suspenso por tempo indeterminado, por decisão
+do produto em 04/11/2026.** Não integra os marcos ativos nem bloqueia a V1.
+Referências anteriores a Watch em planos históricos não autorizam retomada.
+
+Gates A e B permanecem aceitos pelo produto; cenários dispensados não foram
+transformados em testes executados ou em novos bloqueios. As entradas abaixo
+são históricas: o plano consolidado distingue implementação de validação e
+registra divergências documentais a revisar, inclusive Capture Core/ADR-008.
+
+
+## Exclusões duráveis no Mac — 05/11/2026
+
+Retomada limitada de exclusões já confirmadas para recolher uploads tardios,
+inclusive após reabertura; tombstones encontrados na verificação de publicação
+agora são aplicados sem depender do catálogo. Erro de envio atrasado não
+recoloca gravação excluída na fila. Regressões sintéticas e 39 testes iOS
+aprovados; build completo Mac Release aprovado. A validação real entre aparelhos continua
+aberta em SYNC-01/02; detalhes e limites em
+[SYNC-DELETION-HARDENING-2026-11-05.md](docs/SYNC-DELETION-HARDENING-2026-11-05.md).
+
+Mac 1.0 (9) confirmado **Em testes** no TestFlight interno, grupo Teste pessoal;
+iPhone/iPad permanece na 1.0 (6). [Registro da entrega](Release/STATUS-2026-11-05.md).
+Ao finalizar cada entrega, atualizar e enviar as tarefas abertas do checklist
+operacional, conforme orientação do produto em 05/11/2026.
+
 ## Sequência de dez passos — 03/11/2026
 
 Estado por passo, evidências e dependências em

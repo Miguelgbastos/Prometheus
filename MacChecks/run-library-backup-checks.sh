@@ -12,6 +12,6 @@ xcrun swiftc -swift-version 6 -default-isolation MainActor \
   Presenca/SystemOrganizerIntegration.swift PrometheusMac/CloudRecordingContracts.swift \
   PrometheusMac/MacLibraryCache.swift PrometheusMac/MacTranscription.swift \
   PrometheusMac/MacRefinementCoordinator.swift \
-  Presenca/PortableZipWriter.swift Presenca/LibraryBackup.swift Presenca/LibraryBackupInspection.swift \
+  Presenca/PortableZipWriter.swift Presenca/LibraryBackup.swift Presenca/LibraryBackupInspection.swift Presenca/LibraryRestoreTransfer.swift \
   MacChecks/LibraryBackupChecks.swift -o "$task_binary"
 "$task_binary"

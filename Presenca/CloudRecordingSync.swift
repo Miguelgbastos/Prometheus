@@ -28,6 +28,7 @@ nonisolated protocol PhoneCloudRecordingTransport: Sendable {
     func exchangeMeetingMetadata(_ id: UUID, local: MeetingMetadataValues, state: MeetingMetadataState?) async throws -> MeetingMetadataExchange?
     func upload(_ plan: CloudRecordingTransferPlan) async throws
     func uploadMetadata(_ envelope: CloudRecordingEnvelope) async throws
+    func isAudioPublished(_ envelope: CloudRecordingEnvelope) async throws -> Bool
     func macRefinement(for id: UUID) async throws -> CloudMacRefinement?
     func macSpeakerEdits(for id: UUID) async throws -> CloudMacSpeakerEdits?
     func macTranscription(for id: UUID) async throws -> CloudMacTranscription?
@@ -42,6 +43,7 @@ nonisolated protocol PhoneCloudRecordingTransport: Sendable {
 }
 
 extension PhoneCloudRecordingTransport {
+    func isAudioPublished(_ envelope: CloudRecordingEnvelope) async throws -> Bool { false }
     func downloadRestoredArtifact(_ artifact: CloudAudioArtifact, envelope: CloudRecordingEnvelope, to destination: URL) async throws { throw URLError(.notConnectedToInternet) }
     func exchangeMeetingMetadata(_ id: UUID, local: MeetingMetadataValues, state: MeetingMetadataState?) async throws -> MeetingMetadataExchange? { nil }
     func automaticMacStatus(for envelope: CloudRecordingEnvelope) async throws -> CloudMacWorkLease? { nil }
@@ -74,6 +76,10 @@ actor CloudRecordingTransport: PhoneCloudRecordingTransport {
         deletion = CloudRecordingDeletionTransport(database: database)
         automaticWork = CloudAutomaticProcessingStore(database: database)
         meetingMetadata = CloudMeetingMetadataStore(database: database)
+    }
+
+    func isAudioPublished(_ envelope: CloudRecordingEnvelope) async throws -> Bool {
+        try await CloudRecordingPublicationVerifier(database: database).isPublished(envelope)
     }
 
     func exchangeMeetingMetadata(_ id: UUID, local: MeetingMetadataValues, state: MeetingMetadataState?) async throws -> MeetingMetadataExchange? {
@@ -400,6 +406,7 @@ final class CloudRecordingSyncCoordinator {
             }
         }
 
+        var audioConfirmed = false
         do {
             guard try await !deletionJournal.contains(recording.id) else { return }
             if try await transport.isDeleted(recording.id) {
@@ -429,13 +436,18 @@ final class CloudRecordingSyncCoordinator {
                 // O Mac continua dono do envelope de captura. Não reenvia
                 // áudio nem substitui seus metadados por uma versão do iPhone.
                 guard recording.macOriginEnvelope?.audio == plan.envelope.audio else { throw PhoneMacRecordingImportError.conflict }
-            } else if recording.audioAsset?.cloudStatusRaw == CloudRecordingSyncState.synced.rawValue {
+                audioConfirmed = true
+            } else if try await transport.isAudioPublished(plan.envelope) {
+                audioConfirmed = true
+                recording.audioAsset?.cloudStatusRaw = CloudRecordingSyncState.synced.rawValue
+                try modelContext.save()
                 try await transport.uploadMetadata(plan.envelope)
             } else {
                 recording.audioAsset?.cloudStatusRaw = CloudRecordingSyncState.uploading.rawValue
                 try? modelContext.save()
                 try await transport.upload(plan)
                 guard !deletedRecordingIDs.contains(recording.id) else { return }
+                audioConfirmed = true
                 recording.audioAsset?.cloudStatusRaw = CloudRecordingSyncState.synced.rawValue
                 try? modelContext.save()
                 latestStatusMessage = "Biblioteca sincronizada com o iCloud."
@@ -531,7 +543,7 @@ final class CloudRecordingSyncCoordinator {
             // reunião tenta novamente. Nenhum dado local é apagado aqui.
             // Uma falha ao buscar um resultado derivado não torna pendente
             // um áudio já enviado e não deve provocar novo upload do original.
-            if recording.audioAsset?.cloudStatusRaw != CloudRecordingSyncState.synced.rawValue {
+            if !audioConfirmed {
                 recording.audioAsset?.cloudStatusRaw = CloudRecordingSyncState.needsAttention.rawValue
             }
             try? modelContext.save()

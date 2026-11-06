@@ -188,7 +188,7 @@ struct AnalysisVersionConsistencyTests {
                 .init(id: UUID(), kind: failure == "kind" ? "inventado" : "actionItem", text: "Revisar",
                     sourceTimestamp: failure == "noAnchor" ? nil : (failure == "nan" ? .nan : 9), assignee: nil, dueDate: nil)
             ] : (failure == "duplicate" ? [item, item] : []), engine: failure == "engine" ? " " : "Fixture")
-        #expect(try !CloudRecordingSyncCoordinator().acceptMacRefinement(invalid, recording: recording, in: context))
+        #expect(try !CloudRecordingSyncCoordinator(transport: OfflinePhoneCloudTransport()).acceptMacRefinement(invalid, recording: recording, in: context))
         #expect(recording.analyses.isEmpty && recording.processingJobs.count == 1)
         #expect(recording.activeResultID == originalID)
         #expect(recording.notes == "Nota manual preservada")
@@ -197,7 +197,7 @@ struct AnalysisVersionConsistencyTests {
     @Test func validMacRefinementPersistsIdempotentlyAndDoesNotReplaceNewerAnalysis() throws {
         let context = try context()
         let recording = try fixture(in: context)
-        let sync = CloudRecordingSyncCoordinator()
+        let sync = CloudRecordingSyncCoordinator(transport: OfflinePhoneCloudTransport())
         let item = CloudAnalysisItem(id: UUID(), kind: "actionItem", text: "Revisar", sourceTimestamp: 1, assignee: nil, dueDate: nil)
         let incoming = refinement(for: recording, items: [item])
         #expect(try sync.acceptMacRefinement(incoming, recording: recording, in: context))
@@ -227,7 +227,7 @@ struct AnalysisVersionConsistencyTests {
         let invalid = refinement(for: recording, items: [
             .init(id: collideAnalysis ? UUID() : existingItem.id, kind: "keyPoint", text: "Remoto", sourceTimestamp: nil, assignee: nil, dueDate: nil)
         ], analysisID: collideAnalysis ? existing.id : UUID())
-        #expect(try !CloudRecordingSyncCoordinator().acceptMacRefinement(invalid, recording: recording, in: context))
+        #expect(try !CloudRecordingSyncCoordinator(transport: OfflinePhoneCloudTransport()).acceptMacRefinement(invalid, recording: recording, in: context))
         #expect(recording.analyses.isEmpty)
         #expect(other.analyses[0].summary == "Outra reunião" && existingItem.text == "Item manual")
     }

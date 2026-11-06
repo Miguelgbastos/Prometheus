@@ -42,7 +42,7 @@ nonisolated final class PortableZipWriter {
     }
 
     func add(file: URL, path: String, allowedRoot: URL,
-             expectedSHA256: String? = nil, expectedByteCount: Int64? = nil,
+             expectedSHA256: String? = nil, expectedByteCount: Int64? = nil, allowEmpty: Bool = false,
              onBytes: (UInt64) -> Void = { _ in }) throws -> Receipt {
         let source = file.standardizedFileURL
         let root = allowedRoot.resolvingSymlinksInPath().standardizedFileURL
@@ -56,7 +56,8 @@ nonisolated final class PortableZipWriter {
             cursor.deleteLastPathComponent()
         }
         let before = try source.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey, .fileResourceIdentifierKey])
-        guard before.isRegularFile == true, let expectedSize = before.fileSize, expectedSize > 0 else { throw LibraryBackupError.audioUnavailable }
+        guard before.isRegularFile == true, let expectedSize = before.fileSize,
+              expectedSize > 0 || allowEmpty && expectedSize == 0 else { throw LibraryBackupError.audioUnavailable }
         let descriptor = Darwin.open(source.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
         guard descriptor >= 0 else { throw LibraryBackupError.unsafeFile }
         let input = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
