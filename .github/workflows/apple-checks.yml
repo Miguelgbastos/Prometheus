@@ -49,7 +49,7 @@ jobs:
           -configuration Release -destination 'platform=macOS,arch=arm64'
           -derivedDataPath build/ci/mac-derived -jobs 2
           -disableAutomaticPackageResolution -skipPackageUpdates
-          CODE_SIGNING_ALLOWED=NO build > build/ci/mac-build.log 2>&1
+          ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build > build/ci/mac-build.log 2>&1
       - name: Keep diagnostic results
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -78,9 +78,12 @@ jobs:
           python3 - <<'PY'
           import json, os, subprocess
           data = json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', 'runtimes', '--json']))
-          matches = [r['identifier'] for r in data['runtimes'] if r.get('isAvailable') and r['version'] == '27.2' and r['identifier'].startswith('com.apple.CoreSimulator.SimRuntime.iOS-')]
-          assert len(matches) == 1, 'An available iOS 27.2 runtime is required.'
-          device = subprocess.check_output(['xcrun', 'simctl', 'create', 'Prometheus CI', 'com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro', matches[0]], text=True).strip()
+          matches = [r for r in data['runtimes'] if r.get('isAvailable') and r['version'] == '27.2' and r['identifier'].startswith('com.apple.CoreSimulator.SimRuntime.iOS-')]
+          pairs = [(r['identifier'], d['identifier']) for r in matches for d in r.get('supportedDeviceTypes', []) if d.get('productFamily') == 'iPhone']
+          assert pairs, 'An available iOS 27.2 runtime supporting iPhone is required.'
+          runtime, device_type = sorted(pairs)[0]
+          print(f'Using {device_type} with {runtime}')
+          device = subprocess.check_output(['xcrun', 'simctl', 'create', 'Prometheus CI', device_type, runtime], text=True).strip()
           with open(os.environ['GITHUB_ENV'], 'a') as output:
               output.write(f'PROMETHEUS_CI_SIMULATOR={device}\n')
           PY
@@ -107,6 +110,7 @@ jobs:
           name: ios-check-results
           path: |
             build/ci/*.log
+            build/ci/*.json
             build/ci/*.xcresult
           retention-days: 7
           if-no-files-found: warn
