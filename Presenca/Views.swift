@@ -1398,6 +1398,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                AnalysisPreferencesSection()
                 Section("Processamento local") {
                     Picker("Perfil", selection: $profileRaw) { ForEach(ProcessingProfile.allCases) { Text($0.title).tag($0.rawValue) } }
                     Text((ProcessingProfile(rawValue: profileRaw) ?? .balanced).detail).font(.footnote).foregroundStyle(.secondary)

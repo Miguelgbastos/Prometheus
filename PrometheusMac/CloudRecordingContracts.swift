@@ -78,13 +78,14 @@ nonisolated struct CloudMeetingAnalysis: Codable, Sendable, Equatable, Identifia
     let id: UUID
     let summary: String
     let items: [CloudAnalysisItem]
+    var configuration: MeetingAnalysisConfiguration? = nil
 
     func isValid(for transcript: CloudTranscript, duration: TimeInterval) -> Bool {
-        MeetingSummaryQualityPolicy.isUsable(summary) && hasValidItems(for: transcript, duration: duration)
+        (configuration?.isValid ?? true) && MeetingSummaryQualityPolicy.isUsable(summary) && hasValidItems(for: transcript, duration: duration)
     }
 
     func hasValidItems(for transcript: CloudTranscript, duration: TimeInterval) -> Bool {
-        guard duration.isFinite, duration > 0,
+        guard configuration?.isValid ?? true, duration.isFinite, duration > 0,
               items.count <= 100, Set(items.map(\.id)).count == items.count else { return false }
         let anchors = Set(transcript.segments.map(\.startTime).filter { $0.isFinite && $0 >= 0 && $0 <= duration })
         // Uma única projeção por análise, em vez de uma cópia por item.

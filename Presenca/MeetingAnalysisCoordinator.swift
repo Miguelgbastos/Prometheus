@@ -68,6 +68,7 @@ final class MeetingAnalysisCoordinator {
                 summary: evaluation.draft.summary,
                 sourceTranscriptID: sourceID
             )
+            analysis.configurationData = try evaluation.draft.configuration.map { try JSONEncoder().encode($0) }
             analysis.recording = recording
             recording.analyses.append(analysis)
             modelContext.insert(analysis)
@@ -93,7 +94,7 @@ final class MeetingAnalysisCoordinator {
             let previousEngine = activeResult?.intelligenceEngineVersion
             if let activeResult {
                 activeResult.summary = evaluation.draft.summary
-                activeResult.intelligenceEngineVersion = "Apple Foundation Models / \(MeetingAnalysisPrompt.version)"
+                activeResult.intelligenceEngineVersion = "Apple Foundation Models / \(MeetingAnalysisPrompt.version) / \(evaluation.draft.configuration?.versionTag ?? "legacy")"
             }
             do { try modelContext.save() }
             catch {

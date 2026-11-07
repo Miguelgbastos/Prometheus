@@ -71,7 +71,8 @@ nonisolated enum MeetingAnalysisQualityPolicy {
         return MeetingAnalysisEvaluation(
             draft: MeetingAnalysisDraft(
                 summary: draft.summary.trimmingCharacters(in: .whitespacesAndNewlines),
-                items: acceptedItems
+                items: acceptedItems,
+                configuration: draft.configuration
             ),
             discardedItemCount: discardedItemCount
         )

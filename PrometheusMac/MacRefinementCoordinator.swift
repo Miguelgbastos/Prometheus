@@ -65,14 +65,16 @@ actor MacRefinementEngine: MacMeetingAnalyzing {
             throw MacRefinementError.emptyTranscript
         }
 
+        let configuration = await MainActor.run { UserSettingsStore.shared.configuration }
         let model = SystemLanguageModel.default
+        try validate(model: model, localeIdentifier: configuration.outputLanguage.rawValue)
         try validate(model: model, localeIdentifier: transcript.languageIdentifier)
         let entries: [MeetingAnalysisPrompt.Entry] = transcript.segments.isEmpty
             ? [.init(timestamp: nil, text: transcript.text)]
             : transcript.segments.sorted { $0.startTime < $1.startTime }.map { .init(timestamp: $0.startTime, text: $0.text, endTime: $0.endTime, speakerID: $0.speakerID) }
         let logger = Logger(subsystem: "com.miguelbastos.prometheus", category: "meeting-analysis")
         let inspection = inspectCandidates
-        let draft = try await MeetingStructuredAnalysisEngine(model: model, inspect: { values in
+        let draft = try await MeetingStructuredAnalysisEngine(model: model, configuration: configuration, inspect: { values in
             inspection?(values)
             // Nenhuma citação, nome ou conteúdo da reunião nos logs normais.
             for phase in values where phase.hasPrefix("PHASE") { logger.info("\(phase, privacy: .public)") }
@@ -106,18 +108,21 @@ actor MacRefinementEngine: MacMeetingAnalyzing {
                     dueDate: nil,
                     organizer: $0.organizer
                 )
-            }
+            },
+            configuration: configuration
         )
     }
 
     func repairSummary(_ analysis: CloudMeetingAnalysis, transcript: CloudTranscript, profile: MacRefinementProfile) async throws -> CloudMeetingAnalysis {
         guard analysis.hasValidItems(for: transcript, duration: transcript.segments.map(\.endTime).max() ?? 0),
               !analysis.items.isEmpty else { return try await refine(transcript: transcript, profile: profile) }
+        let configuration = analysis.configuration ?? .init()
         let model = SystemLanguageModel.default
+        try validate(model: model, localeIdentifier: configuration.outputLanguage.rawValue)
         try validate(model: model, localeIdentifier: transcript.languageIdentifier)
-        let summary = try await MeetingStructuredAnalysisEngine(model: model)
+        let summary = try await MeetingStructuredAnalysisEngine(model: model, configuration: configuration)
             .repairSummary(from: analysis.items.map(\.text))
-        return .init(id: UUID(), summary: summary, items: analysis.items)
+        return .init(id: UUID(), summary: summary, items: analysis.items, configuration: configuration)
     }
 
     private func validate(model: SystemLanguageModel, localeIdentifier: String) throws {

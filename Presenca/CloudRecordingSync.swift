@@ -659,6 +659,7 @@ final class CloudRecordingSyncCoordinator {
         )
         analysis.id = refinement.analysis.id
         analysis.createdAt = refinement.createdAt
+        analysis.configurationData = try? refinement.analysis.configuration.map { try JSONEncoder().encode($0) }
         analysis.recording = recording
         recording.analyses.append(analysis)
         modelContext.insert(analysis)

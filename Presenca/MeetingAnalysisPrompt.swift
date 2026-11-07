@@ -3,9 +3,45 @@ import Foundation
 import FoundationModels
 #endif
 
+nonisolated enum AnalysisOutputLanguage: String, Codable, CaseIterable, Identifiable, Sendable {
+    case portuguese = "pt-BR", english = "en-US", spanish = "es-ES"
+    var id: String { rawValue }
+    var title: String { switch self { case .portuguese: "Português (Brasil)"; case .english: "English"; case .spanish: "Español" } }
+    var promptName: String { switch self { case .portuguese: "português brasileiro"; case .english: "inglês"; case .spanish: "espanhol" } }
+}
+
+nonisolated enum AnalysisTemplate: String, Codable, CaseIterable, Identifiable, Sendable {
+    case meeting, executive, actions
+    var id: String { rawValue }
+    var title: String { switch self { case .meeting: "Reunião"; case .executive: "Executivo"; case .actions: "Próximos passos" } }
+    var guidance: String {
+        switch self {
+        case .meeting: "Resuma objetivo, assuntos, decisões e pendências em prosa proporcional à reunião."
+        case .executive: "Priorize conclusões, decisões, riscos explicitamente discutidos e pendências; seja conciso."
+        case .actions: "Priorize compromissos futuros ainda válidos e pendências; mantenha o contexto necessário para entendê-los."
+        }
+    }
+}
+
+nonisolated struct MeetingAnalysisConfiguration: Codable, Equatable, Sendable {
+    var schemaVersion = 1
+    var isValid: Bool { schemaVersion == 1 }
+    var outputLanguage: AnalysisOutputLanguage = .portuguese
+    var template: AnalysisTemplate = .meeting
+    var versionTag: String { "analysis-format-v1/\(template.rawValue)/\(outputLanguage.rawValue)" }
+    func instructions(_ base: String) -> String {
+        let localized = base.replacingOccurrences(of: "Escreva em português claro.", with: "Escreva em \(outputLanguage.promptName).")
+            .replacingOccurrences(of: "Escreva em português.", with: "Escreva em \(outputLanguage.promptName).")
+            .replacingOccurrences(of: "reunião em português,", with: "reunião em \(outputLanguage.promptName),")
+        return localized + "\nFormato \(versionTag): \(template.guidance)\n" +
+            "Escreva resumo e texto dos itens em \(outputLanguage.promptName). Preserve evidenceQuote, nomes, responsáveis e expressões temporais exatamente no idioma da evidência. " +
+            "O formato nunca autoriza inventar informações ou preencher categorias vazias; não remova compromissos válidos para encurtar o texto."
+    }
+}
+
 /// Template único dos dois apps. Não depende de UI, SwiftData ou nuvem.
 nonisolated enum MeetingAnalysisPrompt {
-    static let version = "meeting-v5-directed-negation"
+    static let version = "meeting-v6-configurable-analysis"
     static func priority(_ kind: String) -> Int {
         switch kind {
         case "actionItem": 0
@@ -619,6 +655,7 @@ nonisolated enum MeetingCommitmentReconciliationPolicy {
 /// Nenhuma sessão tem ferramentas nem permissão para executar ações externas.
 actor MeetingStructuredAnalysisEngine {
     private let model: SystemLanguageModel
+    private let configuration: MeetingAnalysisConfiguration
     private let inspect: (@Sendable ([String]) -> Void)?
     private var requestCount = 0
     private var sourceEntries: [MeetingAnalysisPrompt.Entry] = []
@@ -628,8 +665,9 @@ actor MeetingStructuredAnalysisEngine {
     private let responseReserve = 1_600
     private let safetyMargin = 256
 
-    init(model: SystemLanguageModel, inspect: (@Sendable ([String]) -> Void)? = nil) {
+    init(model: SystemLanguageModel, configuration: MeetingAnalysisConfiguration = .init(), inspect: (@Sendable ([String]) -> Void)? = nil) {
         self.model = model
+        self.configuration = configuration
         self.inspect = inspect
     }
 
@@ -648,7 +686,7 @@ actor MeetingStructuredAnalysisEngine {
             largestSchema = max(largestSchema, try await tokenCount(schema))
             inspect?(["PHASE budget.schema.\(index).complete"])
         }
-        let instructions = try await tokenCount(MeetingAnalysisPrompt.pipelineInstructions)
+        let instructions = try await tokenCount(configuration.instructions(MeetingAnalysisPrompt.pipelineInstructions))
         let wrapper = try await tokenCount(MeetingAnalysisPrompt.request(evidence: "", context: context))
         fixedTokenCost = instructions + largestSchema + responseReserve + safetyMargin
         let budget = model.contextSize - instructions - largestSchema - responseReserve - safetyMargin - wrapper - 600
@@ -689,7 +727,7 @@ actor MeetingStructuredAnalysisEngine {
         deadline = .now.advanced(by: .seconds(600))
         requestCount = 0; tokenCounts = [:]
         let schemaCost = try await tokenCount(MeetingGeneratedSummary.generationSchema)
-        let instructionsCost = try await tokenCount(MeetingAnalysisPrompt.pipelineInstructions)
+        let instructionsCost = try await tokenCount(configuration.instructions(MeetingAnalysisPrompt.pipelineInstructions))
         fixedTokenCost = schemaCost + instructionsCost + responseReserve + safetyMargin
         let wrapper = try await tokenCount(MeetingAnalysisPrompt.request(evidence: "", synthesis: true))
         let budget = model.contextSize - fixedTokenCost - wrapper - 600
@@ -951,9 +989,10 @@ actor MeetingStructuredAnalysisEngine {
                                                         maximumTokens: Int = 1_600,
                                                         instructions: String = MeetingAnalysisPrompt.pipelineInstructions) async throws -> Content {
         let languageModel = model
+        let configuredInstructions = configuration.instructions(instructions)
         let timeout = try remainingTime(maximum: .seconds(120))
         let result = try await MeetingModelExecution.perform(timeout: timeout) {
-            try await LanguageModelSession(model: languageModel, instructions: instructions)
+            try await LanguageModelSession(model: languageModel, instructions: configuredInstructions)
                 .respond(to: prompt, generating: type,
                     options: GenerationOptions(samplingMode: .greedy, maximumResponseTokens: maximumTokens)).content
         }

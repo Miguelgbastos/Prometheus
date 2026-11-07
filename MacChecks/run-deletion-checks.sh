@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 xcrun swiftc -swift-version 6 -default-isolation MainActor \
   -target arm64-apple-macos27.0 -parse-as-library \
-  Presenca/MeetingAnalysisPrompt.swift \
+  Presenca/MeetingAnalysisPrompt.swift Presenca/CloudUserSettings.swift \
   Presenca/MeetingOrganizerContracts.swift \
   Presenca/PortableZipWriter.swift Presenca/LibraryBackup.swift Presenca/LibraryBackupInspection.swift \
   Presenca/LibraryRestoreTransfer.swift PrometheusMac/MacLibraryRestore.swift PrometheusMac/MacLibraryRestoreTransfer.swift \

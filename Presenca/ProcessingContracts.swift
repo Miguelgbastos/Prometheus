@@ -59,6 +59,7 @@ nonisolated struct DiarizationSegmentDraft: Sendable, Equatable, Codable {
 nonisolated struct MeetingAnalysisDraft: Sendable, Equatable {
     let summary: String
     let items: [MeetingAnalysisItemDraft]
+    var configuration: MeetingAnalysisConfiguration? = nil
 }
 
 nonisolated struct MeetingAnalysisItemDraft: Sendable, Equatable {

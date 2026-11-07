@@ -45,6 +45,13 @@ struct ContentView: View {
                 try? await Task.sleep(for: .seconds(60))
             }
         }
+        .task(id: "global-preferences-\(cloudSyncEnabled)-\(scenePhase == .active)") {
+            guard cloudSyncEnabled, scenePhase == .active, !AppRuntime.isRunningTests else { return }
+            while !Task.isCancelled {
+                await UserSettingsStore.shared.synchronize(enabled: cloudSyncEnabled)
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
         // O prazo é local e não depende de iCloud ativo/disponível. Continua
         // sendo oportunista em primeiro plano, nunca um despertador do iOS.
         .task(id: "mac-fallback-\(scenePhase == .active)") {

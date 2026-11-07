@@ -49,7 +49,8 @@ nonisolated enum MeetingAnalysisReductionPolicy {
                 let left = MeetingAnalysisPrompt.priority($0.element.kind.rawValue)
                 let right = MeetingAnalysisPrompt.priority($1.element.kind.rawValue)
                 return left == right ? $0.offset < $1.offset : left < right
-            }.map(\.element))
+            }.map(\.element)),
+            configuration: analyses.allSatisfy { $0.configuration == analyses.first?.configuration } ? analyses.first?.configuration : nil
         )
     }
 }
@@ -73,18 +74,20 @@ actor AppleFoundationIntelligenceProvider: IntelligenceProvider {
             throw LocalIntelligenceError.emptyTranscript
         }
 
+        let configuration = await MainActor.run { UserSettingsStore.shared.configuration }
         let model = SystemLanguageModel.default
+        try validate(model: model, locale: Locale(identifier: configuration.outputLanguage.rawValue))
         try validate(model: model, locale: Locale(identifier: transcript.languageIdentifier))
         let entries: [MeetingAnalysisPrompt.Entry] = transcript.segments.isEmpty
             ? [.init(timestamp: nil, text: transcript.text)]
             : transcript.segments.sorted { $0.startTime < $1.startTime }.map { .init(timestamp: $0.startTime, text: $0.text, endTime: $0.endTime, speakerID: $0.speakerID) }
-        let result = try await MeetingStructuredAnalysisEngine(model: model)
+        let result = try await MeetingStructuredAnalysisEngine(model: model, configuration: configuration)
             .analyze(entries: entries, context: transcript.analysisContext)
         return .init(summary: result.summary, items: result.items.compactMap { item in
             guard let kind = AnalysisItemKind(rawValue: item.kind) else { return nil }
             return .init(kind: kind, text: item.text, sourceTimestamp: item.timestamp,
                 assignee: item.assignee, organizer: item.organizer)
-        })
+        }, configuration: configuration)
     }
 
     private func validate(model: SystemLanguageModel, locale: Locale) throws {

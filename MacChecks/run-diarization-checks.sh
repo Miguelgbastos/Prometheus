@@ -7,7 +7,7 @@ task_package="$task_derived/SourcePackages/checkouts/FluidAudio"
 test -f "$task_products/FluidAudio.o"
 xcrun swiftc -swift-version 6 -default-isolation MainActor \
   -target arm64-apple-macos27.0 -parse-as-library -I "$task_products" -I "$task_products/include" \
-  Presenca/MeetingAnalysisPrompt.swift \
+  Presenca/MeetingAnalysisPrompt.swift Presenca/CloudUserSettings.swift \
   Presenca/MeetingOrganizerContracts.swift \
   Presenca/SpeechTimedTextSegmentation.swift \
   Presenca/CloudMacWorkContracts.swift \

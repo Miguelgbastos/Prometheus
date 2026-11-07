@@ -136,7 +136,8 @@ nonisolated enum MeetingOrganizerDatePolicy {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
         let base = calendar.startOfDay(for: context.recordedAt)
-        let normalized = fold(dateText).replacingOccurrences(of: #"^(?:ate|na|no|em|dia)\s+"#, with: "", options: .regularExpression)
+        let rawDate = fold(dateText)
+        let normalized = rawDate.replacingOccurrences(of: #"^(?:ate\s+)?(?:(?:o\s+)?dia\s+|(?:na|no|em)\s+)?"#, with: "", options: .regularExpression)
         var day: Date?
         var ambiguous = false
         switch normalized {
@@ -144,7 +145,9 @@ nonisolated enum MeetingOrganizerDatePolicy {
         case "amanha": day = calendar.date(byAdding: .day, value: 1, to: base)
         case "depois de amanha": day = calendar.date(byAdding: .day, value: 2, to: base)
         default:
-            if let pieces = numericDate(normalized, year: calendar.component(.year, from: base)) ?? namedDate(normalized, year: calendar.component(.year, from: base)) {
+            if let offset = relativeDays(rawDate) {
+                day = calendar.date(byAdding: .day, value: offset, to: base)
+            } else if let pieces = numericDate(normalized, year: calendar.component(.year, from: base)) ?? namedDate(normalized, year: calendar.component(.year, from: base)) {
                 var parts = DateComponents(year: pieces.0, month: pieces.1, day: pieces.2, hour: 12)
                 parts.timeZone = zone
                 if let candidate = calendar.date(from: parts), calendar.component(.year, from: candidate) == pieces.0,
@@ -154,10 +157,12 @@ nonisolated enum MeetingOrganizerDatePolicy {
                 ambiguous = pieces.3
             } else {
                 let weekdays = ["domingo": 1, "segunda": 2, "terca": 3, "quarta": 4, "quinta": 5, "sexta": 6, "sabado": 7]
-                let name = normalized.replacingOccurrences(of: "proxima ", with: "").replacingOccurrences(of: "-feira", with: "")
+                let name = normalized.replacingOccurrences(of: #"^(?:proxima|nesta|nessa|esta|essa)\s+"#, with: "", options: .regularExpression)
+                    .replacingOccurrences(of: #"\s+que vem$"#, with: "", options: .regularExpression)
+                    .replacingOccurrences(of: "-feira", with: "")
                 if let target = weekdays[name] {
                     var delta = (target - calendar.component(.weekday, from: base) + 7) % 7
-                    if delta == 0 && normalized.hasPrefix("proxima ") { delta = 7 }
+                    if delta == 0 && (normalized.hasPrefix("proxima ") || normalized.hasSuffix("que vem")) { delta = 7 }
                     day = calendar.date(byAdding: .day, value: delta, to: base)
                     ambiguous = true // A semana pretendida precisa de confirmação.
                 }
@@ -166,11 +171,13 @@ nonisolated enum MeetingOrganizerDatePolicy {
         guard let day else { return unresolved }
         let time = value.startTimeText.flatMap(parseTime)
         guard let start = strictDate(day: day, hour: time?.0 ?? 9, minute: time?.1 ?? 0, calendar: calendar) else { return unresolved }
-        let explicitEnd = value.endTimeText.flatMap(parseTime).flatMap {
+        // Sem início reconhecido não confirma um término em relação a um
+        // horário de revisão. Tampouco confirma o término de um dia ambíguo.
+        let explicitEnd = time == nil ? nil : value.endTimeText.flatMap(parseTime).flatMap {
             strictDate(day: day, hour: $0.0, minute: $0.1, calendar: calendar)
         }.flatMap { $0 > start ? $0 : nil }
         return .init(start: start, end: explicitEnd,
-            requiresDateReview: ambiguous || time == nil, requiresEndReview: explicitEnd == nil)
+            requiresDateReview: ambiguous || time == nil, requiresEndReview: ambiguous || explicitEnd == nil)
     }
 
     private static func strictDate(day: Date, hour: Int, minute: Int, calendar: Calendar) -> Date? {
@@ -225,7 +232,7 @@ nonisolated enum MeetingOrganizerDatePolicy {
         }
         // Formas faladas são interpretadas por regras pequenas e exatas,
         // nunca por estimativa do LLM nem pela data do processamento.
-        let body = text.replacingOccurrences(of: #"^as\s+"#, with: "", options: .regularExpression)
+        let body = text.replacingOccurrences(of: #"^(?:as|a)\s+"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"\s+da\s+(?:manha|tarde|noite)$"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: " horas", with: "").replacingOccurrences(of: " hora", with: "")
         let units = ["zero": 0, "uma": 1, "um": 1, "duas": 2, "dois": 2, "tres": 3, "quatro": 4, "cinco": 5,
@@ -247,6 +254,20 @@ nonisolated enum MeetingOrganizerDatePolicy {
             guard let resolvedHour = qualifiedHour(hour) else { return nil }
             return (resolvedHour, 0)
         }
+        let until = body.components(separatedBy: " para as ")
+        if until.count == 2, let target = number(until[1]), (0...23).contains(target),
+           let hour = qualifiedHour(target) {
+            let minutes = until[0] == "um quarto" ? 15 : number(until[0])
+            if let minutes, (1...59).contains(minutes), period != nil || target >= 13 {
+                let total = (hour * 60 - minutes + 24 * 60) % (24 * 60)
+                return (total / 60, total % 60)
+            }
+        }
+        for (phrase, minute) in [(" e um quarto", 15), (" e tres quartos", 45)] {
+            if body.hasSuffix(phrase), let hour = number(String(body.dropLast(phrase.count))),
+               (0...23).contains(hour), period != nil || hour >= 13,
+               let resolved = qualifiedHour(hour) { return (resolved, minute) }
+        }
         for divider in [" e meia", " e "] {
             let pieces = body.components(separatedBy: divider)
             guard pieces.count == 2, let hour = number(pieces[0]) else { continue }
@@ -257,17 +278,43 @@ nonisolated enum MeetingOrganizerDatePolicy {
         return nil
     }
 
+    private static func dayNumber(_ text: String) -> Int? {
+        if let number = Int(text), (1...31).contains(number) { return number }
+        let numbers = ["primeiro": 1, "um": 1, "uma": 1, "dois": 2, "duas": 2,
+            "tres": 3, "quatro": 4, "cinco": 5, "seis": 6, "sete": 7, "oito": 8,
+            "nove": 9, "dez": 10, "onze": 11, "doze": 12, "treze": 13,
+            "catorze": 14, "quatorze": 14, "quinze": 15, "dezesseis": 16,
+            "dezessete": 17, "dezoito": 18, "dezenove": 19, "vinte": 20,
+            "trinta": 30, "trinta e um": 31]
+        if let number = numbers[text] { return number }
+        let parts = text.components(separatedBy: " e ")
+        if parts.count == 2, parts[0] == "vinte", let unit = numbers[parts[1]], (1...9).contains(unit) { return 20 + unit }
+        return nil
+    }
+
+    private static func relativeDays(_ text: String) -> Int? {
+        guard let regex = try? NSRegularExpression(pattern: #"^(?:daqui a|em) (.+) (dias?|semanas?)$"#),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let countRange = Range(match.range(at: 1), in: text),
+              let unitRange = Range(match.range(at: 2), in: text) else { return nil }
+        let raw = String(text[countRange])
+        guard let count = Int(raw) ?? dayNumber(raw), (1...90).contains(count) else { return nil }
+        let offset = count * (text[unitRange].hasPrefix("semana") ? 7 : 1)
+        return offset <= 365 ? offset : nil
+    }
+
     private static func namedDate(_ text: String, year: Int) -> (Int, Int, Int, Bool)? {
         let months = ["janeiro": 1, "fevereiro": 2, "marco": 3, "abril": 4, "maio": 5, "junho": 6,
                       "julho": 7, "agosto": 8, "setembro": 9, "outubro": 10, "novembro": 11, "dezembro": 12]
         let parts = text.components(separatedBy: " de ")
-        guard (2...3).contains(parts.count), let day = Int(parts[0]), let month = months[parts[1]] else { return nil }
+        guard (2...3).contains(parts.count), let day = dayNumber(parts[0]), let month = months[parts[1]] else { return nil }
         if parts.count == 2 { return (year, month, day, true) }
         guard let explicitYear = Int(parts[2]), (1_900...2_200).contains(explicitYear) else { return nil }
         return (explicitYear, month, day, false)
     }
 
     private static func fold(_ value: String) -> String {
-        value.trimmingCharacters(in: .whitespacesAndNewlines).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "pt_BR"))
+        value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "pt_BR"))
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 }

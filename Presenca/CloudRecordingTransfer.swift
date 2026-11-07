@@ -126,15 +126,16 @@ nonisolated struct CloudMeetingAnalysis: Codable, Sendable, Equatable, Identifia
     let id: UUID
     let summary: String
     let items: [CloudAnalysisItem]
+    var configuration: MeetingAnalysisConfiguration? = nil
 
     /// O modelo produz sugestões; a publicação exige evidência da versão
     /// exata, inclusive para payloads recuperados do cache/iCloud.
     func isValid(for transcript: CloudTranscript, duration: TimeInterval) -> Bool {
-        MeetingSummaryQualityPolicy.isUsable(summary) && hasValidItems(for: transcript, duration: duration)
+        (configuration?.isValid ?? true) && MeetingSummaryQualityPolicy.isUsable(summary) && hasValidItems(for: transcript, duration: duration)
     }
 
     func hasValidItems(for transcript: CloudTranscript, duration: TimeInterval) -> Bool {
-        guard duration.isFinite, duration > 0,
+        guard configuration?.isValid ?? true, duration.isFinite, duration > 0,
               items.count <= 100, Set(items.map(\.id)).count == items.count else { return false }
         let anchors = Set(transcript.segments.map(\.startTime).filter { $0.isFinite && $0 >= 0 && $0 <= duration })
         // Uma única projeção por análise, em vez de uma cópia por item.
@@ -170,7 +171,7 @@ extension CloudMeetingAnalysis {
         self.init(id: analysis.id, summary: analysis.summary, items: analysis.items.map {
             .init(id: $0.id, kind: $0.kindRaw, text: $0.text, sourceTimestamp: $0.sourceTimestamp,
                 assignee: $0.assignee, dueDate: $0.dueDate, organizer: $0.organizerMetadata)
-        })
+        }, configuration: analysis.configurationData.flatMap { try? JSONDecoder().decode(MeetingAnalysisConfiguration.self, from: $0) })
     }
 }
 

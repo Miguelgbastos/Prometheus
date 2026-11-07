@@ -126,4 +126,31 @@ struct MeetingOrganizerContractTests {
             quote: "Combinamos reunião sexta. Falta confirmar a sala.", dateText: "sexta", startTimeText: nil, endTimeText: nil, location: nil, context: context())
         #expect(meeting.intent == .event)
     }
+    @Test func relativeDaysAndSpokenCalendarDatesAreAnchoredToCapture() {
+        for (spoken, expected) in [("daqui a dois dias", "2026-10-25T18:00:00Z"),
+                                  ("em uma semana", "2026-10-30T18:00:00Z"),
+                                  ("até o dia vinte e seis de outubro de 2026", "2026-10-26T18:00:00Z")] {
+            let value = MeetingOrganizerDatePolicy.resolve(metadata(date: spoken, context: context()))
+            #expect(value.start == ISO8601DateFormatter().date(from: expected))
+            #expect(!value.requiresDateReview)
+        }
+    }
+    @Test func unknownStartDoesNotConfirmAValidEndAndWeekdaysStayReviewable() {
+        let invalid = MeetingOrganizerDatePolicy.resolve(metadata(start: "no fim da tarde", end: "às 18h", context: context()))
+        #expect(invalid.requiresDateReview && invalid.requiresEndReview && invalid.end == nil)
+        for spoken in ["nesta sexta-feira", "sexta que vem", "próxima sexta"] {
+            let value = MeetingOrganizerDatePolicy.resolve(metadata(date: spoken, context: context()))
+            #expect(value.requiresDateReview && value.requiresEndReview)
+        }
+    }
+    @Test func quarterHourExpressionsAndUncertainDates() {
+        for (clock, expected) in [("às três e um quarto da tarde", "2026-10-24T18:15:00Z"),
+                                  ("um quarto para as três da tarde", "2026-10-24T17:45:00Z")] {
+            #expect(MeetingOrganizerDatePolicy.resolve(metadata(start: clock, context: context())).start == ISO8601DateFormatter().date(from: expected))
+        }
+        for text in ["daqui a alguns dias", "em dois dias úteis", "amanhã ou sexta"] {
+            #expect(MeetingOrganizerDatePolicy.resolve(metadata(date: text, context: context())).start == nil)
+        }
+    }
+
 }

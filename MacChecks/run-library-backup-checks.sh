@@ -5,7 +5,7 @@ task_binary="$(mktemp /private/tmp/prometheus-backup-check.XXXXXX)"
 trap 'rm -f "$task_binary"' EXIT
 xcrun swiftc -swift-version 6 -default-isolation MainActor \
   -target arm64-apple-macos27.0 -parse-as-library \
-  Presenca/MeetingAnalysisPrompt.swift Presenca/MeetingOrganizerContracts.swift \
+  Presenca/MeetingAnalysisPrompt.swift Presenca/CloudUserSettings.swift Presenca/MeetingOrganizerContracts.swift \
   Presenca/SpeechTimedTextSegmentation.swift Presenca/CloudMacWorkContracts.swift \
   Presenca/CloudRecordingDeletion.swift Presenca/CloudMeetingMetadata.swift \
   Presenca/CloudMacTranscription.swift \

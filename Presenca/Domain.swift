@@ -253,6 +253,7 @@ final class Speaker {
 final class MeetingAnalysis {
     @Attribute(.unique) var id: UUID
     var summary: String
+    var configurationData: Data?
     var createdAt: Date
     /// Liga o resumo à versão exata da transcrição usada como evidência.
     /// Registros anteriores a esta migração ficam sem vínculo e não são

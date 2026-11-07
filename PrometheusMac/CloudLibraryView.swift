@@ -256,6 +256,13 @@ struct CloudLibraryView: View {
                 automatic.tick(library: library, transcription: transcription)
             }
         }
+        .task(id: library.syncEnabled) {
+            guard library.syncEnabled else { return }
+            while !Task.isCancelled {
+                await UserSettingsStore.shared.synchronize(enabled: library.syncEnabled)
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
         .recordingDeletionAlert(presentation: $deletionPresentation) { id in
             Task { await library.deleteRecording(id: id) }
         }

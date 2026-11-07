@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		DF0700000000000000000003 /* Presenca/AnalysisPreferencesSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF0700000000000000000004; };
+		DF0700000000000000000001 /* Presenca/CloudUserSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF0700000000000000000002; };
 		000000000000000000000501 /* Presenca/PrometheusRecordingActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000500 /* Presenca/PrometheusRecordingActivityAttributes.swift */; };
 		000000000000000000000502 /* PrometheusLiveActivity.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 000000000000000000000510 /* PrometheusLiveActivity.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		000000000000000000000541 /* Presenca/StopRecordingLiveActivityIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000540 /* Presenca/StopRecordingLiveActivityIntent.swift */; };
@@ -67,6 +69,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		DF0700000000000000000004 /* Presenca/AnalysisPreferencesSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/AnalysisPreferencesSection.swift; sourceTree = SOURCE_ROOT; };
+		DF0700000000000000000002 /* Presenca/CloudUserSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/CloudUserSettings.swift; sourceTree = SOURCE_ROOT; };
 		000000000000000000000120 /* Prometheus.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Prometheus.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		000000000000000000000500 /* Presenca/PrometheusRecordingActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presenca/PrometheusRecordingActivityAttributes.swift; sourceTree = "<group>"; };
 		000000000000000000000510 /* PrometheusLiveActivity.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PrometheusLiveActivity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -179,6 +183,8 @@
 		48D003C23088095800A271D6 /* Recovered References */ = {
 			isa = PBXGroup;
 			children = (
+				DF0700000000000000000004,
+				DF0700000000000000000002,
 				CF00000000000000000000002 /* Presenca/MeetingOrganizerContracts.swift */,
 				CF00000000000000000000004 /* Presenca/CloudOrganizerCreation.swift */,
 				CF00000000000000000000006 /* Presenca/SpeechTimedTextSegmentation.swift */,
@@ -392,6 +398,8 @@
 		AB000000000000000000000004 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			files = (
+				DF0700000000000000000003,
+				DF0700000000000000000001,
 				DB2700000000000000000001 /* Presenca/RecordingStartButton.swift in Sources */,
 				CF00000000000000000000001 /* Presenca/MeetingOrganizerContracts.swift in Sources */,
 				CF00000000000000000000003 /* Presenca/CloudOrganizerCreation.swift in Sources */,

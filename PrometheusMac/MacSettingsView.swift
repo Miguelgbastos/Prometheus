@@ -22,6 +22,7 @@ struct MacSettingsView: View {
 
     var body: some View {
         Form {
+            AnalysisPreferencesSection()
             Section("Processamento neste Mac") {
                 Toggle("Processar automaticamente neste Mac", isOn: $acceptAutomaticWork)
                 Text("Pedidos Preferir Mac respeitam a agenda escolhida no iPhone. Alimentação externa equivale a carregamento; Wi‑Fi + carregando exige ambos. Captura, calor excessivo e Modo Pouca Energia têm prioridade. O prazo de 30 minutos vale para a transcrição inicial; o refinamento posterior retoma as etapas já salvas.")
