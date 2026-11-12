@@ -63,35 +63,51 @@ enum RecordingRecoveryManager {
     }
 
     static func recoverableDraft() -> RecordingDraft? {
-        guard let journalURL,
-              let data = try? Data(contentsOf: journalURL),
-              let journal = try? JSONDecoder().decode(Journal.self, from: data),
-              FileManager.default.fileExists(atPath: journal.url.path) else {
-            clearJournal()
+        guard let journalURL else { return nil }
+        return recoverableDraft(journalURL: journalURL)
+    }
+
+    /// A leitura não descarta evidência se os metadados estiverem incompletos
+    /// ou a proteção de dados impedir o acesso temporariamente.
+    static func recoverableDraft(journalURL: URL,
+                                 resolveURL: (URL) -> URL = { RecordingFileManager.resolvedURL(for: $0.path) }) -> RecordingDraft? {
+        guard FileManager.default.fileExists(atPath: journalURL.path) else { return nil }
+        let journal: Journal
+        do {
+            journal = try JSONDecoder().decode(Journal.self, from: Data(contentsOf: journalURL))
+        } catch {
+            CaptureFailureDiagnostics.record(.recoveryRead, error: error)
             return nil
         }
-        if M4AContinuationManifest.contains(journal.url),
-           let manifest = try? M4AContinuationManifest.read(journal.url) {
-            return RecordingDraft(url: journal.url, duration: manifest.measuredDuration(in: journal.url),
+        let url = resolveURL(journal.url)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            CaptureFailureDiagnostics.record(.recoveryMissingAudio, sessionID: journal.sessionID,
+                                             error: CocoaError(.fileReadNoSuchFile))
+            return nil
+        }
+        if M4AContinuationManifest.contains(url),
+           let manifest = try? M4AContinuationManifest.read(url) {
+            return RecordingDraft(url: url, duration: manifest.measuredDuration(in: url),
                 createdAt: journal.createdAt, sessionID: manifest.sessionID, timeZoneIdentifier: journal.timeZoneIdentifier)
         }
         if let sessionID = journal.sessionID,
-           let result = try? recoverSession(at: journal.url, sessionID: sessionID) {
+           let result = try? recoverSession(at: url, sessionID: sessionID) {
             return RecordingDraft(
-                url: journal.url,
+                url: url,
                 duration: result.timeline.duration,
                 createdAt: journal.createdAt,
                 timeline: result.timeline,
                 sessionID: journal.sessionID ?? UUID(), timeZoneIdentifier: journal.timeZoneIdentifier
             )
         }
-        guard !journal.url.hasDirectoryPath,
-              ((try? journal.url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0 else {
+        guard !url.hasDirectoryPath,
+              ((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0 else {
             return nil
         }
-        let duration = (try? AVAudioPlayer(contentsOf: journal.url).duration) ?? 0
+        guard let duration = try? AVAudioPlayer(contentsOf: url).duration,
+              duration.isFinite, duration > 0 else { return nil }
         return RecordingDraft(
-            url: journal.url,
+            url: url,
             duration: duration,
             createdAt: journal.createdAt,
             sessionID: journal.sessionID ?? UUID(), timeZoneIdentifier: journal.timeZoneIdentifier
@@ -102,16 +118,21 @@ enum RecordingRecoveryManager {
     /// sobre qualquer trabalho de transcrição em segundo plano.
     static var hasActiveCapture: Bool {
         guard let journal = currentJournal() else { return false }
-        return FileManager.default.fileExists(atPath: journal.url.path)
+        return FileManager.default.fileExists(atPath: RecordingFileManager.resolvedURL(for: journal.url.path).path)
     }
     static var captureTimeZoneIdentifier: String? { currentJournal()?.timeZoneIdentifier }
 
     static func clearJournal(matching url: URL? = nil) {
         guard let journalURL else { return }
-        if let url,
-           let data = try? Data(contentsOf: journalURL),
-           let journal = try? JSONDecoder().decode(Journal.self, from: data),
-           journal.url != url { return }
+        clearJournal(at: journalURL, matching: url)
+    }
+
+    static func clearJournal(at journalURL: URL, matching url: URL? = nil) {
+        if let url {
+            guard let data = try? Data(contentsOf: journalURL),
+                  let journal = try? JSONDecoder().decode(Journal.self, from: data),
+                  RecordingFileManager.resolvedURL(for: journal.url.path).standardizedFileURL == url.standardizedFileURL else { return }
+        }
         try? FileManager.default.removeItem(at: journalURL)
     }
 

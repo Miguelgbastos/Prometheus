@@ -80,7 +80,11 @@ struct RecordView: View {
                             VStack(spacing: 12) { captureControls }
                         }
                     } else {
-                        if engine.recoverableDraft != nil {
+                        if pendingDraft != nil {
+                            Button("Tentar salvar novamente", systemImage: "arrow.clockwise") { saveDraft() }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.large)
+                        } else if engine.recoverableDraft != nil {
                             Button("Resolver gravação recuperada") {
                                 showingRecovery = true
                             }
@@ -175,42 +179,20 @@ struct RecordView: View {
     }
     private func saveDraft() {
         guard let pendingDraft else { return }
-        let originalAudioPath = RecordingFileManager.persistentPath(for: pendingDraft.url)
-
-        // A restauração pode ser apresentada novamente caso o SwiftUI
-        // reconstrua a tela. A sessão e o arquivo são a mesma captura, então
-        // nunca criamos uma segunda reunião para eles.
-        let descriptor = FetchDescriptor<Recording>()
-        if let existing = try? modelContext.fetch(descriptor).first(where: {
-            $0.captureSessionID == pendingDraft.sessionID || $0.originalAudioPath == originalAudioPath
-        }) {
+        let outcome: RecordingDraftPersistence.Outcome
+        do {
+            outcome = try RecordingDraftPersistence.save(pendingDraft, title: title, in: modelContext)
+        } catch {
+            engine.preserveUnsavedDraft(pendingDraft)
+            saveError = "Não foi possível salvar a reunião local. O áudio foi preservado. Tente salvar novamente."
+            return
+        }
+        let recording = outcome.recording
+        if !outcome.inserted {
             engine.markSaved(pendingDraft)
             self.pendingDraft = nil
             saveError = nil
-            // A existência já persistida é suficiente: não recriamos job,
-            // áudio ou resultados e preservamos a referência original.
-            onSaved?(existing.id)
-            return
-        }
-
-        let recording = Recording(
-            title: title,
-            createdAt: pendingDraft.createdAt,
-            duration: pendingDraft.duration,
-            originalAudioPath: originalAudioPath,
-            captureSessionID: pendingDraft.sessionID
-        )
-        recording.captureTimeZoneIdentifier = pendingDraft.timeZoneIdentifier
-        let asset = RecordingFileManager.makeAsset(for: pendingDraft)
-        asset.recording = recording
-        recording.audioAsset = asset
-        modelContext.insert(recording)
-        modelContext.insert(asset)
-        do {
-            try modelContext.save()
-        } catch {
-            modelContext.rollback()
-            saveError = "Não foi possível salvar a reunião local. O áudio continua preservado e pode ser tentado novamente."
+            onSaved?(recording.id)
             return
         }
         engine.markSaved(pendingDraft)
@@ -256,6 +238,7 @@ struct RecordView: View {
                 title = "Gravação recuperada de \(draft.createdAt.formatted(date: .abbreviated, time: .shortened))"
                 saveDraft()
             } catch {
+                CaptureFailureDiagnostics.record(.recoveryPreparation, sessionID: draft.sessionID, error: error)
                 saveError = "Não foi possível finalizar a gravação recuperada. Todos os trechos foram preservados para tentar novamente."
             }
         }

@@ -90,7 +90,11 @@ jobs:
         run: |
           mkdir -p build/ci
           xcodebuild -version
-          xcodebuild -downloadPlatform iOS -buildVersion 27.2 -architectureVariant arm64 > build/ci/runtime-install.log 2>&1
+          # Xcode can return 70 for an already-downloaded runtime. Confirm
+          # availability first and make the actual simulator inventory the gate.
+          if ! xcrun simctl list runtimes --json | python3 -c 'import json,sys; sys.exit(0 if any(r.get("isAvailable") and r.get("version") == "27.2" and r["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS-") for r in json.load(sys.stdin)["runtimes"]) else 1)'; then
+            xcodebuild -downloadPlatform iOS -buildVersion 27.2 -architectureVariant arm64 > build/ci/runtime-install.log 2>&1 || cat build/ci/runtime-install.log
+          fi
           xcrun simctl list runtimes --json > build/ci/runtimes.json
           python3 - <<'PY'
           import json, os, subprocess
@@ -121,6 +125,7 @@ jobs:
           -only-testing:PresencaTests/TabletLibraryLayoutTests
           -only-testing:PresencaTests/MeetingOrganizerContractTests
           -only-testing:PresencaTests/UserSettingsIntegrationTests
+          -only-testing:PresencaTests/CaptureSaveRecoveryTests
           CODE_SIGNING_ALLOWED=NO test > build/ci/phone-tests.log 2>&1
       - name: Verify executed test counts and warnings
         run: |
@@ -130,7 +135,7 @@ jobs:
           with open('build/ci/phone-summary.json') as source:
               result = json.load(source)
           assert result['result'] == 'Passed', 'Test result must be Passed'
-          assert result['passedTests'] >= 54, 'Expected regression suites did not all execute'
+          assert result['passedTests'] >= 63, 'Expected regression suites did not all execute'
           assert result['failedTests'] == 0 and result['skippedTests'] == 0, 'Failures or skipped tests found'
           assert not result['runtimeWarnings'], 'Runtime warnings found'
           PYCODE

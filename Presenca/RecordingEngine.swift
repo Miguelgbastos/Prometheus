@@ -248,6 +248,7 @@ final class RecordingEngine: NSObject {
                     sessionID: recordingSessionID, phase: .paused, elapsed: duration, lifecycleEvent: "partsAssembled",
                     timeZoneIdentifier: RecordingRecoveryManager.captureTimeZoneIdentifier)
             } catch {
+                CaptureFailureDiagnostics.record(.finalization, sessionID: recordingSessionID, error: error)
                 state = .interrupted
                 statusNotice = "Os trechos estão preservados. Não foi possível finalizar o áudio; tente Parar e salvar novamente."
                 lastError = error.localizedDescription
@@ -259,7 +260,11 @@ final class RecordingEngine: NSObject {
                 let completed = try await segmentedCapture.stop()
                 duration = completed.timeline.duration
             } catch {
-                fail(error.localizedDescription)
+                CaptureFailureDiagnostics.record(.finalization, sessionID: recordingSessionID, error: error)
+                state = .interrupted
+                statusNotice = "Os trechos estão preservados. Não foi possível finalizar o áudio; tente Parar e salvar novamente."
+                lastError = error.localizedDescription
+                liveActivity.interrupt(elapsed: currentCaptureElapsed)
                 return nil
             }
         } else {
@@ -288,6 +293,7 @@ final class RecordingEngine: NSObject {
         let timeline = (try? RecordingRecoveryManager.recoverSession(at: url, sessionID: sessionID).timeline)
         let draft = RecordingDraft(url: url, duration: duration, createdAt: startedAt, timeline: timeline, sessionID: sessionID,
             timeZoneIdentifier: RecordingRecoveryManager.captureTimeZoneIdentifier)
+        preserveUnsavedDraft(draft)
         elapsed = 0
         inputLevel = 0
         audioSession.deactivateAfterRecording()
@@ -305,7 +311,9 @@ final class RecordingEngine: NSObject {
         // Não varrer/finalizar arquivos ainda usados por este processo nem
         // transformar uma captura interrompida em ociosa/nova.
         guard state.allowsLaunchRecovery, !isStopping else { return }
-        recoverableDraft = RecordingRecoveryManager.recoverableDraft()
+        if recoverableDraft == nil {
+            recoverableDraft = RecordingRecoveryManager.recoverableDraft()
+        }
         // Um processo novo não pode se reconectar com segurança a um
         // AVAudioRecorder anterior. A atividade antiga deve ser encerrada e o
         // áudio fechado é oferecido como um rascunho único para salvar.
@@ -317,6 +325,13 @@ final class RecordingEngine: NSObject {
     func markSaved(_ draft: RecordingDraft) {
         RecordingRecoveryManager.clearJournal(matching: draft.url)
         recoverableDraft = nil
+    }
+
+    /// O fim da captura não significa que o índice SwiftData já foi salvo.
+    /// Mantém a mesma sessão disponível para tentar salvar de novo e bloqueia
+    /// outro início mesmo se a tela for recriada durante essa etapa.
+    func preserveUnsavedDraft(_ draft: RecordingDraft) {
+        recoverableDraft = draft
     }
 
     func prepareRecoveredDraft(_ draft: RecordingDraft) async throws -> RecordingDraft {
