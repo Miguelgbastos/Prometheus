@@ -1,8 +1,8 @@
 # Roadmap de tarefas pendentes — Prometheus
 
-Última atualização: 06/11/2026.
+Última atualização: 12/11/2026.
 
-Estado atual: 78 tarefas detalhadas, 4 concluídas (GOV-01/02/03 e REL-02) e 74 abertas.
+Estado atual: 78 tarefas detalhadas, 7 concluídas (GOV-01/02/03, REL-02, AI-03/05 e SYNC-07) e 71 abertas.
 
 Levantamento inicial conferido no código e nas entregas até 04/11/2026;
 avanços posteriores são datados nas respectivas tarefas. Este documento é o
@@ -103,6 +103,13 @@ ou usar gravações privadas em avaliação/treinamento sem escopo autorizado.
 - [ ] **CAP-02 — Conferir interrupção/retomada na versão atual do iPhone.** Usar amostra descartável com chamada recebida/recusada, retorno ao app e mudança de rota. Aceite: mesma reunião, duração e partes coerentes; nenhum início duplicado ou áudio anterior sobrescrito.
 - [ ] **CAP-03 — Validar captura online real no Mac.** Conferir microfone e áudio remoto em Meet, com fones e mudança de entrada. Aceite: ambas as fontes audíveis/alinhadas; pausa/retomada e encerramento corretos. Não identificar pessoas apenas pelo canal.
 - [ ] **CAP-04 — Revisar falhas de finalização e recuperação.** Cobrir processo encerrado, diário/metadados incompletos e falha de persistência. Aceite: recuperação possível demonstrada por cenário e perdas/limites declarados; não prometer recuperar bytes nunca gravados.
+
+  Avanço em 12/11: rascunho pendente até salvar, retry explícito, consulta
+  idempotente sem ocultar erros, resolução de caminhos legados e diagnóstico
+  técnico local limitado. Oito regressões sintéticas aprovadas e app/testes
+  iOS arm64 compilados. A reprodução física e encerramento em captura ativa
+  continuam pendentes; tarefa não encerrada.
+  [Entrega e limites](CAPTURE-SAVE-RECOVERY-2026-11-12.md).
 - [ ] **CAP-05 — Conferir limites operacionais de captura/importação.** Exercitar pouco espaço, entrada indisponível, permissão revogada e fonte remota ausente. Aceite: erro útil, originais preservados e nenhum falso sucesso ou fallback silencioso.
 - [ ] **CAP-06 — Validar retomada das etapas de IA.** Interromper e reabrir transcrição/diarização/análise depois dos checkpoints. Aceite: somente trabalho pendente é retomado; cancelamento, silêncio e falha de modelo permanecem estados distintos, sem indicador parado indefinidamente.
 
@@ -122,7 +129,10 @@ ou usar gravações privadas em avaliação/treinamento sem escopo autorizado.
 - [ ] **SYNC-04 — Validar envio/download interrompidos — P0.** Incluir troca Development/Production, troca de conta, catálogo ausente e recibo legado. Aceite: confirmação vinculada ao destino atual, progresso retomável e estado de envio distinto de recebimento no outro aparelho.
 - [ ] **SYNC-05 — Levar fontes adicionais nas capturas normais — P1.** Evoluir o protocolo para trilhas online separadas e fontes de importação preservadas, além do M4A de processamento. Aceite: hashes, limites, clientes antigos, cancelamento e exclusão cobertos; originais não recodificados.
 - [ ] **SYNC-06 — Evoluir histórico após restauração — P1.** Sincronizar novas análises/versões/correções surgidas depois do snapshot restaurado. Aceite: revisões idempotentes, proveniência e conflitos preservados, sem substituir silenciosamente dados locais mais novos.
-- [ ] **SYNC-07 — Separar e sincronizar preferências globais — P1.** Implementar UserSettings para idioma de saída/templates/preferências globais. Aceite: microfone, cache, energia e demais DeviceSettings continuam locais; nenhum segredo vai ao CloudKit.
+- [x] **SYNC-07 — Separar e sincronizar preferências globais — P1.** Implementar UserSettings para idioma de saída/templates/preferências globais. Aceite: microfone, cache, energia e demais DeviceSettings continuam locais; nenhum segredo vai ao CloudKit.
+
+  Conclusão da implementação e limites de validação em 12/11:
+  [preferências, templates e datas](ANALYSIS-PREFERENCES-2026-11-12.md).
 - [ ] **SYNC-08 — Completar política de cache/download — P1.** Revisar download automático/sob demanda, limites de disco e remoção de cópias substituíveis. Aceite: biblioteca navegável sem baixar tudo; nenhuma limpeza de cache elimina a única cópia original; preferência de sincronizar todo o conteúdo é respeitada.
 - [ ] **SYNC-09 — Validar restauração integral real — P1.** Ensaiar Mac → iPhone/iPad com offline/reabertura e exclusão durante a transferência. Aceite: somente reuniões completas entram na biblioteca, sem eco de upload ou repetição de IA.
 
@@ -161,9 +171,15 @@ ou usar gravações privadas em avaliação/treinamento sem escopo autorizado.
 
 - [ ] **AI-01 — Avaliar cobertura semântica — P0.** Revisar decisões, tarefas, responsáveis e eventos contra transcrições autorizadas. Aceite: registrar omissões, invenções e sugestões indevidas; testes sintéticos não substituem essa comparação.
 - [ ] **AI-02 — Refinar compromissos alterados/negados — P0.** Exercitar cancelamento, tarefa concluída, condição hipotética, troca de prazo e responsáveis distintos. Aceite: gerar somente ações sustentadas por evidência; preservar decisões/fatos sem convertê-los automaticamente em tarefa.
-- [ ] **AI-03 — Ampliar revisão de datas em português brasileiro — P1.** Conferir fala coloquial, datas relativas, meses, períodos do dia e fusos. Aceite: usar data da reunião; ambiguidades exigem revisão, sem prazo/horário inventado.
+- [x] **AI-03 — Ampliar revisão de datas em português brasileiro — P1.** Conferir fala coloquial, datas relativas, meses, períodos do dia e fusos. Aceite: usar data da reunião; ambiguidades exigem revisão, sem prazo/horário inventado.
+
+  Conclusão da implementação e limites de validação em 12/11:
+  [preferências, templates e datas](ANALYSIS-PREFERENCES-2026-11-12.md).
 - [ ] **AI-04 — Revisar evidência e proveniência — P0.** Conferir citação, timestamp, transcrição de origem e nomes explícitos. Aceite: item abre a evidência correta e análise obsoleta não acompanha outra transcrição ou versão principal.
-- [ ] **AI-05 — Completar templates/idioma de saída — P1.** Definir formatos úteis e configuráveis de análise. Aceite: contrato estruturado compartilhado, templates versionados e sem campos preenchidos artificialmente; integração com preferências globais.
+- [x] **AI-05 — Completar templates/idioma de saída — P1.** Definir formatos úteis e configuráveis de análise. Aceite: contrato estruturado compartilhado, templates versionados e sem campos preenchidos artificialmente; integração com preferências globais.
+
+  Conclusão da implementação e limites de validação em 12/11:
+  [preferências, templates e datas](ANALYSIS-PREFERENCES-2026-11-12.md).
 - [ ] **AI-06 — Comprovar diferenças dos perfis — P1.** Revisar efficient/balanced/quality em cada etapa. Aceite: diferenças reais de custo/qualidade documentadas e medidas. Efficient já pode adiar diarização; a mesma chamada ao modelo não pode ser apresentada como outro modelo de maior qualidade.
 - [ ] **AI-07 — Validar reuniões longas e degradação segura — P1.** Conferir cobertura de chunks, consolidação, limites de contexto, timeout/cancelamento e modelo/idioma indisponível. Aceite: sem truncamento silencioso, sem resumo falso de sucesso e com áudio/transcrição/resultados válidos preservados.
 
