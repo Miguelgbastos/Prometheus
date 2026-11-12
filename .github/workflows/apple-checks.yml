@@ -58,6 +58,7 @@ jobs:
           python3 MacChecks/check-der-conformance.py --fetch-reference > build/ci/der-conformance.json 2> build/ci/der-conformance-error.log
           bash MacChecks/run-deletion-checks.sh > build/ci/deletion.log 2>&1
           bash MacChecks/run-metadata-sync-checks.sh > build/ci/metadata.log 2>&1
+          bash MacChecks/run-capture-save-checks.sh > build/ci/capture-save.log 2>&1
           bash MacChecks/run-capture-checks.sh > build/ci/capture.log 2>&1
       - name: Build Mac without distribution signing
         run: >-

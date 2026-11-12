@@ -75,6 +75,7 @@ struct CaptureSaveRecoveryTests {
         #expect(try db.mainContext.fetchCount(FetchDescriptor<Recording>()) == 0)
     }
 
+    #if os(iOS)
     @Test func unsavedDraftBlocksNewCaptureAndSurvivesViewRecovery() async throws {
         let engine = RecordingEngine()
         let draft = RecordingDraft(url: URL(fileURLWithPath: "/synthetic-only.caf"), duration: 1, createdAt: .now)
@@ -85,6 +86,7 @@ struct CaptureSaveRecoveryTests {
         #expect(engine.state == .idle && engine.recoverableDraft == draft)
         #expect(engine.statusNotice != nil)
     }
+    #endif
 
     @Test func malformedAndMissingAudioJournalsArePreserved() throws {
         let root = try folder(); defer { try? FileManager.default.removeItem(at: root) }
@@ -159,6 +161,10 @@ struct CaptureSaveRecoveryTests {
         let entries = try JSONDecoder().decode([CaptureFailureDiagnostics.Entry].self, from: bytes)
         #expect(entries.count == 64 && entries.first?.code == 6 && entries.last?.code == 69)
         #expect(!String(decoding: bytes, as: UTF8.self).contains(secret))
+        CaptureFailureDiagnostics.record(.librarySave, error: NSError(domain: secret, code: 1), destination: url)
+        let sanitized = try Data(contentsOf: url)
+        #expect(!String(decoding: sanitized, as: UTF8.self).contains(secret))
+        #expect(try JSONDecoder().decode([CaptureFailureDiagnostics.Entry].self, from: sanitized).last?.domain == "ApplicationError")
         let malformed = Data("{unfinished".utf8); try malformed.write(to: url)
         CaptureFailureDiagnostics.record(.librarySave, error: CocoaError(.fileWriteOutOfSpace), destination: url)
         #expect(try Data(contentsOf: url) == malformed)
